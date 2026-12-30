@@ -25,7 +25,7 @@
     display:flex;align-items:flex-start;gap:10px}
   .side{flex:1;min-width:0}
   .side.right{text-align:right}
-  .pname{font-weight:900;font-size:clamp(13px,2.4vw,20px);letter-spacing:.22em;white-space:nowrap;text-shadow:0 2px 8px #000}
+  .pname{font-weight:900;font-size:clamp(13px,2.4vw,20px);letter-spacing:.18em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px #000}
   .pname .who{font-size:.62em;letter-spacing:.2em;opacity:.85;margin:0 .4em}
   .side.left .pname{color:var(--p1)} .side.right .pname{color:var(--p2)}
   .hpwrap{margin-top:4px;height:clamp(13px,2.6vw,20px);background:rgba(0,0,0,.65);
@@ -69,8 +69,10 @@
   #combo{position:fixed;top:19%;z-index:5;pointer-events:none;font-weight:900;opacity:0;transition:opacity .2s}
   #combo .n{font-size:clamp(30px,6vw,54px);color:#ffe9b0;text-shadow:0 0 18px rgba(255,170,60,.75),0 3px 10px #000}
   #combo .t{font-size:13px;letter-spacing:.5em;color:var(--gold)}
-  .dmg{position:fixed;z-index:5;pointer-events:none;font-weight:900;font-size:19px;color:#ffd76a;
-    text-shadow:0 2px 6px #000;transform:translate(-50%,-50%)}
+  .dmg{position:fixed;z-index:5;pointer-events:none;font-weight:900;font-size:22px;color:#ffd76a;
+    text-shadow:0 0 10px rgba(255,150,40,.75),0 2px 6px #000;transform:translate(-50%,-50%);
+    animation:dmgPop .22s cubic-bezier(.16,1.6,.3,1)}
+  @keyframes dmgPop{0%{transform:translate(-50%,-50%) scale(1.9)}100%{transform:translate(-50%,-50%) scale(1)}}
   #credit .short{display:none}
   @media (max-width:640px){#credit .short{display:inline}}
   #credit{position:fixed;left:10px;bottom:calc(8px + var(--bottom-pad));z-index:5;font-size:11px;line-height:1.5;
@@ -220,6 +222,18 @@
   #inAppWarn{display:none;margin-top:11px;padding:9px 11px;border:1px solid rgba(255,170,90,.65);
     background:rgba(120,60,10,.28);color:#ffd9ae;font-size:13px;line-height:1.7;text-align:center}
   .modeBtn:disabled{opacity:.45;cursor:default}
+  .nickRow{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+  .nickRow label{flex:0 0 auto;font-size:14px;letter-spacing:.3em;color:var(--gold);font-weight:900}
+  #nickInput{flex:1 1 0;min-width:0;background:rgba(0,0,0,.6);border:1px solid var(--gold-dim);color:#ffe9b0;
+    font-family:inherit;font-size:17px;font-weight:900;letter-spacing:.14em;text-align:center;padding:9px 6px}
+  #nickInput::placeholder{color:rgba(243,234,216,.35);font-size:13px;letter-spacing:.1em;font-weight:400}
+  .nickHint{text-align:center;font-size:11.5px;line-height:1.65;color:#cbbd9c;margin-bottom:11px}
+  #btnMute{position:fixed;right:10px;top:calc(162px + 2vw);z-index:9;min-height:36px;padding:6px 12px;
+    background:rgba(10,8,16,.55);border:1px solid rgba(232,196,118,.6);color:var(--ink);font-family:inherit;
+    font-size:12px;letter-spacing:.15em;cursor:pointer;border-radius:18px}
+  #combo .d{font-size:13px;letter-spacing:.24em;color:#ffd76a;text-shadow:0 2px 6px #000;margin-top:1px}
+  #combo.pop .n{animation:comboPop .2s cubic-bezier(.16,1.7,.3,1)}
+  @keyframes comboPop{0%{transform:scale(1.55)}100%{transform:scale(1)}}
   @media (prefers-reduced-motion:reduce){ .bar{transition:none} }
 </style>
 </head>
@@ -229,14 +243,14 @@
 <div class="bar" id="barTop"></div><div class="bar" id="barBot"></div>
 <div id="hud">
   <div class="side left">
-    <div class="pname">青衫客<span class="who" id="who1">P1</span></div>
+    <div class="pname"><span id="name1">青衫客</span><span class="who" id="who1">P1</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost1"></div><div class="hpfill" id="hp1"></div></div>
     <div class="qiwrap"><div class="qifill" id="qi1"></div></div>
     <div class="pips"><div class="pip" id="pip10"></div><div class="pip" id="pip11"></div></div>
   </div>
   <div id="timer">60<small>回合</small></div>
   <div class="side right">
-    <div class="pname"><span class="who" id="who2">AI</span>緋衣客</div>
+    <div class="pname"><span class="who" id="who2">AI</span><span id="name2">緋衣客</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost2"></div><div class="hpfill" id="hp2"></div></div>
     <div class="qiwrap"><div class="qifill" id="qi2"></div></div>
     <div class="pips"><div class="pip" id="pip20"></div><div class="pip" id="pip21"></div></div>
@@ -245,7 +259,7 @@
 <div id="qualityTag"></div>
 <div id="flash"></div>
 <div id="netStatus"><span class="dot"></span><span id="netStatusText">連線中…</span></div>
-<div id="combo"><div class="n" id="comboN">2</div><div class="t">連擊</div></div>
+<div id="combo"><div class="n" id="comboN">2</div><div class="t">連擊</div><div class="d" id="comboDmg"></div></div>
 <div id="moveName"></div>
 <div id="banner"><div id="bannerMain"></div><div id="bannerSub"></div></div>
 <div id="credit"><span class="full">素材：場景 Poly Haven CC0 PBR＋HDRI・青衫客模型由 Hunyuan3D-2.1 生成（程式化綁 Mixamo 相容骨架，外掛醒目金屬劍）・緋衣客 Soldier（Mixamo，經 three.js 範例散布，服裝換色，AI 模型待換）・劍術動畫 Quaternius Universal Animation Library CC0 重定向烘焙・連線 WebRTC P2P・three.js 渲染</span><span class="short">素材：Poly Haven CC0・青衫客 Hunyuan3D-2.1 生成・Quaternius CC0 動畫</span></div>
@@ -261,6 +275,11 @@
     </div>
     <div id="netPanel">
       <h3>連線對戰</h3>
+      <div class="nickRow">
+        <label for="nickInput">你的暱稱</label>
+        <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="nickHint">開房你是青衫客、加入你是緋衣客；暱稱會同步給對方並顯示在雙方血條上方，方便辨認彼此。暱稱會記在這台裝置。</div>
       <div class="netRow">
         <button class="modeBtn" id="btnCreate"><b>開房間</b><span>你是青衫客（房主）</span></button>
         <div class="netJoin">
@@ -322,6 +341,7 @@
   </div>
 </div>
 <button id="touchToggle">觸控按鈕</button>
+<button id="btnMute" aria-label="聲音開關">♪ 聲音開</button>
 <div id="errBox"></div>
 <script src="assets/three.min.js"></script>
 <script>
