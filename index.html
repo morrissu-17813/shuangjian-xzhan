@@ -121,6 +121,11 @@
   h1{text-align:center;font-weight:900;font-size:clamp(34px,8vw,56px);letter-spacing:.22em;text-indent:.22em;margin:4px 0 2px;
     text-shadow:0 0 30px rgba(232,196,118,.45)}
   #loadNote{text-align:center;font-size:13px;letter-spacing:.25em;color:var(--gold);margin-bottom:12px}
+  #cacheNote{text-align:center;font-size:12px;letter-spacing:.18em;color:#d8c9a4;margin:-6px 0 10px;min-height:16px}
+  #cacheBarWrap{height:5px;background:rgba(0,0,0,.6);border:1px solid rgba(232,196,118,.45);margin:0 auto 12px;max-width:420px;display:none}
+  #cacheBar{height:100%;width:0;background:linear-gradient(90deg,#9a7c3f,var(--gold));transition:width .25s ease}
+  #btnCacheRetry{display:none;margin:0 auto 12px;min-height:40px;padding:8px 22px;background:rgba(232,196,118,.16);
+    border:1px solid var(--gold);color:var(--ink);font-family:inherit;font-size:14px;letter-spacing:.25em;cursor:pointer}
   .sub{text-align:center;font-size:13px;letter-spacing:.3em;color:#d8c9a4;margin-bottom:16px}
   .modes{display:flex;gap:12px;flex-wrap:wrap}
   .modeBtn{flex:1 1 200px;min-height:64px;color:var(--ink);font-family:inherit;cursor:pointer;
@@ -374,6 +379,9 @@
     <h1 class="sr-only">雙劍X戰</h1>
     <div class="sub sr-only">流星蝴蝶劍式招式・先贏兩回合</div>
     <div id="loadNote">角色載入中… 0/2</div>
+    <div id="cacheNote" role="status">素材載入中…</div>
+    <div id="cacheBarWrap"><div id="cacheBar"></div></div>
+    <button id="btnCacheRetry">重新載入素材</button>
     <div class="nickRow">
       <label for="nickInput">你的暱稱</label>
       <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
@@ -947,42 +955,223 @@ window.MeshoptDecoder = MeshoptDecoder;
 </script>
 <div id="bootLoading" style="position:fixed;inset:0;z-index:99;background:#17121c;color:#e8c87a;display:flex;align-items:center;justify-content:center;font-size:20px;letter-spacing:.3em">載入中…</div>
 <script>
-/* External-host boot: binary assets ship as base64 text parts (GitHub
-   push_files is UTF-8 only); decode them to blob URLs, then start the game. */
+/* External-host boot + asset cache.
+   Binary assets ship as base64 text parts (GitHub push_files is UTF-8
+   only). First visit: download the parts, decode to blobs, and store
+   the decoded blobs in a versioned Cache API bucket. Later visits:
+   serve every asset straight from that bucket as a blob URL — no
+   base64 download at all, so the game opens in about a second.
+   Bump VERSION whenever any asset file changes: the old bucket is
+   deleted and fresh files are fetched, so stale assets are never
+   used. Fail-soft throughout: no Cache API -> plain download preload;
+   a failed asset -> direct-path fallback for the game loaders.
+   window.AssetCache is the same API the Muse artifact build uses, so
+   assets/game.js is shared verbatim between both hosts. */
 (function(){
-  var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}};
-  window.__ASSETS = {};
-  var keys = Object.keys(MANIFEST), done = 0;
-  var label = document.getElementById("bootLoading");
-  function decode(b64, mime){
-    var bin = atob(b64), bytes = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([bytes], {type: mime}));
+"use strict";
+var VERSION="shuangjian-assets-v1"; /* bump on ANY asset change */
+var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}};
+var ASSETS=[ /* [path, approx KB for progress weighting] */
+  ["assets/cover.webp",284],
+  ["assets/fighter_qingshanke.glb",712],
+  ["assets/fighter_fei.glb",692],
+  ["assets/sky_dusk_1k.hdr",1200],
+  ["assets/cobblestone_floor_04_diff.jpg",168],
+  ["assets/cobblestone_floor_04_nor_gl.jpg",220],
+  ["assets/cobblestone_floor_04_rough.jpg",44],
+  ["assets/stone_brick_wall_001_diff.jpg",176],
+  ["assets/stone_brick_wall_001_nor_gl.jpg",76],
+  ["assets/stone_brick_wall_001_rough.jpg",28],
+  ["assets/wood_planks_grey_diff.jpg",148],
+  ["assets/wood_planks_grey_nor_gl.jpg",124],
+  ["assets/wood_planks_grey_rough.jpg",20],
+  ["assets/peerjs.min.js",88]];
+var TIMEOUT_MS=30000;
+var entries={},totalKB=0,doneCount=0,cachedCount=0,failedCount=0,finished=false;
+ASSETS.forEach(function(a){entries[a[0]]={kb:a[1],loadedKB:0};totalKB+=a[1];});
+window.__ASSETS={};
+
+function el(id){return document.getElementById(id);}
+function render(){
+  var note=el("cacheNote"),wrap=el("cacheBarWrap"),bar=el("cacheBar"),
+      retry=el("btnCacheRetry"),boot=el("bootLoading");
+  var loadedKB=0;for(var k in entries)loadedKB+=Math.min(entries[k].loadedKB,entries[k].kb);
+  var pct=totalKB?Math.min(100,Math.round(loadedKB/totalKB*100)):100;
+  var text;
+  if(!finished){
+    text="素材載入中… "+pct+"%（"+doneCount+"/"+ASSETS.length+"）"+
+      (cachedCount?"・"+cachedCount+" 個走快取":"");
+  }else if(failedCount){
+    text="有 "+failedCount+" 個素材載入失敗，可點下方重新載入（遊戲仍可嘗試直接載入）";
+  }else if(cachedCount>=ASSETS.length){
+    text="素材已快取 ✓ 秒開";
+  }else if(cacheOK){
+    text="素材已存入快取 ✓ 下次秒開";
+  }else{
+    text="素材載入完成 ✓";
   }
-  function loadOne(key){
-    var entry = MANIFEST[key];
-    return Promise.all(entry.parts.map(function(p){
-      return fetch(p).then(function(r){
-        if (!r.ok) throw new Error(p + " HTTP " + r.status);
-        return r.text();
-      });
-    })).then(function(chunks){
-      window.__ASSETS[key] = decode(chunks.join(""), entry.mime);
-      done++;
-      if (label) label.textContent = "載入中… " + done + "/" + keys.length;
+  if(note)note.textContent=text;
+  if(boot&&!finished)boot.textContent=text;
+  if(wrap)wrap.style.display=finished&&!failedCount?"none":"block";
+  if(bar)bar.style.width=pct+"%";
+  if(retry)retry.style.display=failedCount?"block":"none";
+  if(finished&&!failedCount){
+    setTimeout(function(){
+      var n=el("cacheNote");if(n&&finished&&!failedCount)n.style.display="none";
+      var w=el("cacheBarWrap");if(w)w.style.display="none";
+    },3000);
+  }
+}
+var cachePromise=null,cacheOK=null;
+function openCache(){
+  if(cachePromise)return cachePromise;
+  cachePromise=(function(){
+    try{
+      if(!window.caches||!caches.open){cacheOK=false;return Promise.resolve(null);}
+      return caches.keys().then(function(keys){
+        return Promise.all(keys.filter(function(k){
+          return k.indexOf("shuangjian-assets-")===0&&k!==VERSION;
+        }).map(function(k){return caches.delete(k).catch(function(){});}));
+      }).then(function(){return caches.open(VERSION);})
+        .then(function(c){cacheOK=!!c;return c;})
+        .catch(function(){cacheOK=false;return null;});
+    }catch(e){cacheOK=false;return Promise.resolve(null);}
+  })();
+  return cachePromise;
+}
+function cacheKey(path){
+  try{return new URL(path,document.baseURI).href;}catch(e){return path;}
+}
+function fetchText(url){
+  var ctrl=("AbortController" in window)?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},TIMEOUT_MS):null;
+  return fetch(url,ctrl?{signal:ctrl.signal}:undefined).then(function(r){
+    if(timer)clearTimeout(timer);
+    if(!r.ok)throw new Error(url+" HTTP "+r.status);
+    return r.text();
+  },function(e){if(timer)clearTimeout(timer);throw e;});
+}
+function decode(b64,mime){
+  var bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Blob([bytes],{type:mime});
+}
+function download(path,entry){
+  var m=MANIFEST[path];
+  if(!m){ /* real file on this host (peerjs.min.js) */
+    return fetchText(path).then(function(t){
+      return new Blob([t],{type:"text/javascript"});
     });
   }
-  Promise.all(keys.map(loadOne)).then(function(){
-    document.documentElement.style.setProperty(
-      "--cover-img", "url(" + window.__ASSETS["assets/cover.webp"] + ")");
-    var s = document.createElement("script");
-    s.src = "assets/game.js";
-    s.onload = function(){ if (label) label.remove(); };
-    s.onerror = function(){ if (label) label.textContent = "遊戲程式載入失敗，請重新整理"; };
-    document.body.appendChild(s);
+  var got=0;
+  return Promise.all(m.parts.map(function(p){
+    return fetchText(p).then(function(t){
+      got++;entry.loadedKB=entry.kb*got/m.parts.length;render();
+      return t;
+    });
+  })).then(function(chunks){return decode(chunks.join(""),m.mime);});
+}
+function loadOne(path){
+  var entry=entries[path];
+  if(entry.promise)return entry.promise;
+  entry.failed=false;entry.loadedKB=0;
+  entry.promise=openCache().then(function(cache){
+    var fromCache=cache?cache.match(cacheKey(path)).then(function(hit){
+      return hit?hit.blob():null;
+    }).catch(function(){return null;}):Promise.resolve(null);
+    return fromCache.then(function(blob){
+      if(blob&&blob.size){
+        entry.fromCache=true;cachedCount++;
+        return blob;
+      }
+      return download(path,entry).then(function(fresh){
+        entry.fromCache=false;
+        if(cache){
+          try{
+            return cache.put(cacheKey(path),new Response(fresh.slice(0,fresh.size,fresh.type),
+              {headers:{"Content-Type":fresh.type||"application/octet-stream"}}))
+              .catch(function(){}).then(function(){return fresh;});
+          }catch(e){}
+        }
+        return fresh;
+      });
+    });
+  }).then(function(blob){
+    entry.blob=blob;entry.loadedKB=entry.kb;doneCount++;
+    try{entry.url=URL.createObjectURL(blob);}catch(e){entry.url=null;}
+    window.__ASSETS[path]=entry.url;
+    if(path==="assets/cover.webp"&&entry.url){
+      try{document.documentElement.style.setProperty("--cover-img","url("+entry.url+")");}catch(e){}
+    }
+    render();
+    return entry.url;
   }).catch(function(err){
-    if (label) label.textContent = "資源載入失敗：" + err.message + "（請重新整理）";
+    entry.failed=true;entry.promise=null;failedCount++;doneCount++;
+    entry.loadedKB=entry.kb;
+    if(window.console)console.warn("asset load failed, direct-path fallback:",path,err&&err.message);
+    render();
+    return null;
   });
+  return entry.promise;
+}
+function preload(){
+  finished=false;doneCount=0;cachedCount=0;failedCount=0;render();
+  return Promise.all(ASSETS.map(function(a){return loadOne(a[0]);})).then(function(){
+    finished=true;render();
+    return stats();
+  });
+}
+function stats(){
+  return {version:VERSION,total:ASSETS.length,done:doneCount,
+    cached:cachedCount,failed:failedCount,finished:finished,
+    cacheSupported:!!(window.caches&&caches.open)};
+}
+function withTimeout(promise,ms,fallback){
+  return Promise.race([promise,new Promise(function(res){
+    setTimeout(function(){res(fallback);},ms);
+  })]);
+}
+window.AssetCache={
+  version:VERSION,ready:null,stats:stats,
+  url:function(path){
+    if(!entries[path]){entries[path]={kb:100,loadedKB:0};totalKB+=100;}
+    return withTimeout(loadOne(path),TIMEOUT_MS+5000,null)
+      .then(function(u){return u||path;})
+      .catch(function(){return path;});
+  },
+  buffer:function(path){
+    if(!entries[path]){entries[path]={kb:100,loadedKB:0};totalKB+=100;}
+    return loadOne(path).then(function(){
+      var e=entries[path];
+      if(e.blob)return e.blob.arrayBuffer();
+      return fetch(path).then(function(r){
+        if(!r.ok)throw new Error(path+" HTTP "+r.status);
+        return r.arrayBuffer();
+      });
+    });
+  },
+  retry:function(){
+    var failed=ASSETS.filter(function(a){return entries[a[0]].failed;});
+    if(!failed.length)return Promise.resolve(stats());
+    finished=false;failedCount=0;doneCount-=failed.length;render();
+    return Promise.all(failed.map(function(a){return loadOne(a[0]);})).then(function(){
+      finished=true;render();return stats();
+    });
+  }
+};
+var retryBtn=el("btnCacheRetry");
+if(retryBtn)retryBtn.addEventListener("click",function(){window.AssetCache.retry();});
+window.AssetCache.ready=preload();
+/* Start the game right away: its loaders await AssetCache per asset,
+   so there is no need to block the menu on the full preload. */
+var s=document.createElement("script");
+s.src="assets/game.js";
+s.onload=function(){var b=el("bootLoading");if(b)b.remove();};
+s.onerror=function(){
+  var b=el("bootLoading");
+  if(b)b.textContent="遊戲程式載入失敗，請重新整理";
+};
+document.body.appendChild(s);
 })();
 </script>
 </body>

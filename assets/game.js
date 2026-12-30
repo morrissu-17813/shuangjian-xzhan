@@ -148,7 +148,7 @@ function parseHDR(buf){
   tex.needsUpdate=true;
   return tex;
 }
-fetch("assets/sky_dusk_1k.hdr").then(function(r){return r.arrayBuffer();}).then(function(buf){
+(window.AssetCache?AssetCache.buffer("assets/sky_dusk_1k.hdr"):fetch("assets/sky_dusk_1k.hdr").then(function(r){return r.arrayBuffer();})).then(function(buf){
   var tex=parseHDR(buf);
   scene.background=tex;
   if("backgroundIntensity" in scene)scene.backgroundIntensity=0.74;
@@ -156,21 +156,36 @@ fetch("assets/sky_dusk_1k.hdr").then(function(r){return r.arrayBuffer();}).then(
 }).catch(function(){});
 
 /* ================= PBR textures (Poly Haven CC0) ================= */
-var texLoader=new THREE.TextureLoader();
-var texCache={};
+var texCache={},texClones={};
 function pbrSet(id,rx,ry){
   function load(kind,srgb){
-    var key=id+"_"+kind;
+    var key=id+"_"+kind,path="assets/"+key+".jpg";
     if(!texCache[key]){
-      var base=texLoader.load("assets/"+key+".jpg");
+      /* placeholder texture filled from the asset cache (blob URL on a
+         cache hit) so repeat visits never re-download scene textures;
+         clones registered below get the image the moment it lands */
+      var base=new THREE.Texture();
       base.wrapS=base.wrapT=THREE.RepeatWrapping;
       base.anisotropy=QUALITY==="desktop"?4:2;
       if(srgb)base.colorSpace=THREE.SRGBColorSpace;
-      texCache[key]=base;
+      texCache[key]=base;texClones[key]=[];
+      var apply=function(u){
+        var img=new Image();
+        img.onload=function(){
+          base.image=img;base.needsUpdate=true;
+          texClones[key].forEach(function(t){t.image=img;t.needsUpdate=true;});
+        };
+        img.onerror=function(){if(u!==path)apply(path);};
+        img.src=u;
+      };
+      if(window.AssetCache)AssetCache.url(path).then(apply);
+      else apply(path);
     }
     var t=texCache[key].clone();
+    if(texCache[key].image)t.image=texCache[key].image;
     t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);
     t.needsUpdate=true;
+    texClones[key].push(t);
     return t;
   }
   return {map:load("diff",true),normalMap:load("nor_gl",false),roughnessMap:load("rough",false)};
@@ -411,7 +426,25 @@ function loadFighterModel(f){
   var loader=new THREE.GLTFLoader();
   /* models are meshopt-compressed (EXT_meshopt_compression) + 1K WebP textures */
   if(window.MeshoptDecoder&&loader.setMeshoptDecoder)loader.setMeshoptDecoder(window.MeshoptDecoder);
-  loader.load(f.cfg.model,function(gltf){
+  var triedDirect=false;
+  function attemptLoad(u){
+    loader.load(u,onModel,function(ev){
+      if(ev&&ev.total>0&&modelsReady<2){
+        var n=document.getElementById("loadNote");
+        if(n)n.textContent="角色載入中… "+modelsReady+"/2（"+f.name+" "+Math.round(ev.loaded/ev.total*100)+"%）";
+      }
+    },function(err){
+      if(!triedDirect&&u!==f.cfg.model){triedDirect=true;attemptLoad(f.cfg.model);return;}
+      modelsFailed=true;
+      var note=document.getElementById("loadNote");
+      if(note)note.textContent="角色模型載入失敗，請點「重新載入素材」或重新整理頁面再試。";
+      showErr("角色模型載入失敗："+f.cfg.model);
+      if(window.console)console.error(err);
+    });
+  }
+  if(window.AssetCache)AssetCache.url(f.cfg.model).then(attemptLoad);
+  else attemptLoad(f.cfg.model);
+  function onModel(gltf){
     var model=gltf.scene;
     model.scale.setScalar(f.cfg.modelScale);
     if(f.cfg.modelY)model.position.y=f.cfg.modelY;
@@ -490,13 +523,7 @@ function loadFighterModel(f){
     }else if(note){
       note.textContent="角色載入中… "+modelsReady+"/2";
     }
-  },undefined,function(err){
-    modelsFailed=true;
-    var note=document.getElementById("loadNote");
-    if(note)note.textContent="角色模型載入失敗，請重新整理頁面再試。";
-    showErr("角色模型載入失敗："+f.cfg.model);
-    if(window.console)console.error(err);
-  });
+  }
 }
 
 
@@ -2131,11 +2158,18 @@ function loadPeerJS(cb){
     if(i>=urls.length){cb(false);return;}
     var s=document.createElement("script");
     s.src=urls[i++];
-    s.onload=function(){cb(!!window.Peer);};
+    s.onload=function(){if(window.Peer)cb(true);else attempt();};
     s.onerror=attempt;
     try{document.head.appendChild(s);}catch(e){attempt();}
   }
-  attempt();
+  /* cached blob first (instant on repeat visits); any failure falls
+     through to the direct path and then the CDNs, as before */
+  if(window.AssetCache){
+    AssetCache.url("assets/peerjs.min.js").then(function(u){
+      if(u&&u!=="assets/peerjs.min.js")urls.unshift(u);
+      attempt();
+    }).catch(attempt);
+  }else attempt();
 }
 function genRoomCode(){
   var chars="ABCDEFGHJKMNPQRSTUVWXYZ23456789",code="";
