@@ -1,5 +1,31 @@
 "use strict";
 function bootGame(){
+/* ===== Anti-zoom / anti-scroll guards =====
+   Rapid taps on buttons must never double-tap-zoom the page (iOS Safari
+   ignores user-scalable=no, so block the gestures themselves), and a
+   long-press must not select text or pop the callout menu mid-fight.
+   Text inputs keep native behaviour; the menu panel keeps pan-y scroll. */
+(function(){
+  function isInput(t){return t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA");}
+  function pd(e){e.preventDefault();}
+  ["gesturestart","gesturechange","gestureend"].forEach(function(ev){
+    document.addEventListener(ev,pd,{passive:false});
+  });
+  document.addEventListener("dblclick",function(e){if(!isInput(e.target))e.preventDefault();});
+  document.addEventListener("contextmenu",function(e){if(!isInput(e.target))e.preventDefault();});
+  var lastTouchEnd=0;
+  document.addEventListener("touchend",function(e){
+    var now=Date.now();
+    if(now-lastTouchEnd<350&&!isInput(e.target))e.preventDefault(); /* double-tap zoom */
+    lastTouchEnd=now;
+  },{passive:false});
+  document.addEventListener("touchmove",function(e){
+    var t=e.target;
+    if(isInput(t))return;
+    if(t&&t.closest&&t.closest(".panel"))return; /* menu panel scrolls */
+    e.preventDefault();
+  },{passive:false});
+})();
 function isSecurityErr(err){
   var m=String((err&&err.message)||err||"");
   return (err&&err.name==="SecurityError")||/SecurityError|operation is insecure/i.test(m);
@@ -44,6 +70,24 @@ var reducedMotion=window.matchMedia&&window.matchMedia("(prefers-reduced-motion:
 var isCoarse=window.matchMedia&&window.matchMedia("(pointer: coarse)").matches;
 var QUALITY=(isCoarse||Math.min(screen.width,screen.height)<520)?"mobile":"desktop";
 if(isCoarse||window.innerWidth<860)document.body.classList.add("touchUI");
+/* Best-effort true fullscreen on touch devices (Android Chrome; iPhone
+   Safari has no element fullscreen and Muse's iframe may refuse —
+   both fail silently, the 100dvh layout already fills the screen). */
+function tryFullscreen(){
+  if(!isCoarse)return;
+  try{
+    var el=document.documentElement;
+    if(document.fullscreenEnabled&&el.requestFullscreen&&!document.fullscreenElement){
+      var pr=el.requestFullscreen();
+      var lock=function(){try{
+        if(screen.orientation&&screen.orientation.lock){
+          var q=screen.orientation.lock("landscape");
+          if(q&&q.catch)q.catch(function(){});
+        }}catch(e){}};
+      if(pr&&pr.then)pr.then(lock,function(){});else lock();
+    }
+  }catch(e){}
+}
 
 /* ================= Renderer / scene ================= */
 var renderer=new THREE.WebGLRenderer({antialias:QUALITY==="desktop",powerPreference:"high-performance"});
@@ -662,6 +706,58 @@ function updateStreaks(dt){
     if(s.t>0.38){s.mesh.visible=false;s.mesh.scale.x=1;}
   }
 }
+/* meteor streak: a long gradient ribbon from dash start to dash end,
+   the 流星拖尾 of 流星趕月's pass-through strikes */
+function meteorTexture(){
+  var c=document.createElement("canvas");c.width=256;c.height=64;
+  var g=c.getContext("2d");
+  var grad=g.createLinearGradient(0,0,256,0);
+  grad.addColorStop(0,"rgba(255,255,255,0)");
+  grad.addColorStop(0.55,"rgba(255,255,255,.28)");
+  grad.addColorStop(0.88,"rgba(255,255,255,.85)");
+  grad.addColorStop(1,"rgba(255,255,255,1)");
+  g.fillStyle=grad;
+  g.beginPath();
+  g.moveTo(0,32);g.quadraticCurveTo(150,6,256,26);g.lineTo(256,38);
+  g.quadraticCurveTo(150,58,0,32);g.fill();
+  var core=g.createLinearGradient(0,0,256,0);
+  core.addColorStop(0,"rgba(255,255,255,0)");
+  core.addColorStop(1,"rgba(255,255,255,.95)");
+  g.fillStyle=core;g.fillRect(60,29.5,196,5);
+  return new THREE.CanvasTexture(c);
+}
+var meteorTex=meteorTexture();
+var meteorPool=[];
+for(var mti=0;mti<10;mti++){
+  var mtm=new THREE.Mesh(new THREE.PlaneGeometry(1,0.62),
+    new THREE.MeshBasicMaterial({color:0xffffff,map:meteorTex,transparent:true,opacity:0,
+      depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
+  mtm.visible=false;mtm.renderOrder=6;scene.add(mtm);
+  meteorPool.push({mesh:mtm,t:0,dur:0.34});
+}
+var meteorCursor=0;
+function spawnMeteor(x1,y1,x2,y2,colorHex,big){
+  var dx=x2-x1,dy=y2-y1,len=Math.sqrt(dx*dx+dy*dy);
+  if(len<0.35)return;
+  var m=meteorPool[meteorCursor];meteorCursor=(meteorCursor+1)%meteorPool.length;
+  m.t=0;m.dur=big?0.5:0.34;
+  m.mesh.visible=true;
+  m.mesh.material.color.setHex(colorHex);
+  m.mesh.material.opacity=big?1:0.92;
+  m.mesh.position.set((x1+x2)/2,(y1+y2)/2,0.38);
+  m.mesh.rotation.set(0,0,Math.atan2(dy,dx));
+  m.mesh.scale.set(len+0.9,big?1.7:1.15,1);
+}
+function updateMeteors(dt){
+  for(var i=0;i<meteorPool.length;i++){
+    var m=meteorPool[i];if(!m.mesh.visible)continue;
+    m.t+=dt;
+    if(m.t>=m.dur){m.mesh.visible=false;m.mesh.material.opacity=0;continue;}
+    var u=m.t/m.dur;
+    m.mesh.material.opacity=(1-u)*(1-u)*0.95;
+    m.mesh.scale.y*=1+1.8*dt;
+  }
+}
 /* dodge afterimages + speed lines */
 function spawnGhost(f){
   if(!f.ghostPool||!f.ghostPool.length)return;
@@ -755,12 +851,22 @@ if(!reducedMotion){
     leaf.position.set(rand(-11,11),rand(0.3,5.6),rand(-4.5,3.5));
     leaf.rotation.set(rand(0,3),rand(0,3),rand(0,3));
     scene.add(leaf);
-    leafPool.push({mesh:leaf,vy:rand(0.22,0.48),phase:rand(0,9),spin:rand(0.8,2.4)});
+    leafPool.push({mesh:leaf,vy:rand(0.22,0.48),phase:rand(0,9),spin:rand(0.8,2.4),
+      bx:0,by:0,burstT:0});
   }
 }
 function updateLeaves(dt,time){
   for(var i=0;i<leafPool.length;i++){
     var L=leafPool[i],m=L.mesh;
+    if(L.burstT>0){ /* blown outward by a shockwave, then settles back to drift */
+      L.burstT-=dt;
+      m.position.x+=L.bx*dt;m.position.y+=L.by*dt;
+      L.by-=3.4*dt;
+      var drag=Math.exp(-2.6*dt);L.bx*=drag;
+      m.rotation.x+=L.spin*4.2*dt;m.rotation.y+=L.spin*3.1*dt;m.rotation.z+=L.spin*2.2*dt;
+      if(m.position.y<0.26){m.position.y=0.26;L.by=Math.abs(L.by)*0.25;}
+      continue;
+    }
     m.position.y-=L.vy*dt;
     m.position.x+=(Math.sin(time*1.3+L.phase)*0.35-0.22)*dt;
     m.position.z+=Math.cos(time*0.9+L.phase)*0.12*dt;
@@ -769,6 +875,18 @@ function updateLeaves(dt,time){
       m.position.set(rand(-11,11),rand(4.6,6.0),rand(-4.5,3.5));
     }
     if(m.position.x<-12)m.position.x=12;
+  }
+}
+/* final-strike shockwave blows the arena's fallen leaves outward */
+function burstLeaves(x,y,dir){
+  var n=Math.min(leafPool.length,18);
+  for(var i=0;i<n;i++){
+    var L=leafPool[(Math.random()*leafPool.length)|0];
+    if(L.burstT>0)continue;
+    L.mesh.position.set(x+rand(-0.7,0.7),y+rand(-0.5,0.9),rand(0,0.7));
+    L.bx=dir*rand(2.2,5.6)+rand(-1.2,1.2);
+    L.by=rand(1.6,4.2);
+    L.burstT=rand(0.9,1.5);
   }
 }
 var flashLevel=0,fovPunch=0,bloomPulse=0;
@@ -853,6 +971,22 @@ var SFX={
   ult:function(){
     tone(196,0.55,"sawtooth",0.07,784);tone(392,0.5,"sine",0.1,1568);
     noiseBurst(0.5,600,0.15,"bandpass",2600);
+  },
+  ultCharge:function(){ /* held-breath riser under the slow-motion charge */
+    tone(98,0.5,"sine",0.16,196);tone(147,0.5,"triangle",0.08,294);
+    noiseBurst(0.48,420,0.10,"bandpass",1800);
+  },
+  ultSlash:function(i){ /* each pass-through cut, pitch climbing */
+    var base=880+i*160;
+    noiseBurst(0.16,4200,0.20,"bandpass",700);
+    tone(base,0.18,"sine",0.07,base*1.5);
+    tone(base*1.5,0.12,"sine",0.04,base*2);
+  },
+  ultFinal:function(){ /* closing strike: sub boom + steel shatter + air blast */
+    tone(64,0.7,"sine",0.38,30);tone(128,0.4,"triangle",0.22,48);
+    noiseBurst(0.5,300,0.30,"lowpass",70);
+    noiseBurst(0.28,5200,0.16,"highpass",1600);
+    tone(2093,0.5,"sine",0.08,1568);tone(3136,0.36,"sine",0.05,2349);
   },
   ko:function(){tone(90,0.85,"sine",0.34,36);noiseBurst(0.55,320,0.25,"lowpass",80);},
   round:function(){tone(392,0.35,"triangle",0.14);setTimeout(function(){tone(587,0.45,"triangle",0.14);},160);}
@@ -1033,8 +1167,13 @@ var ACTIONS={
   light3:{dur:0.72,hitAt:[0.34,0.50],dmg:10,range:1.7,stun:0.42,push:3.9,qi:10,knock:true,name:"力劈華山"},
   heavy:{dur:0.88,hitAt:[0.26,0.44],dmg:14,range:1.78,stun:0.5,push:5.6,qi:12,knock:true,name:"旋風斬"},
   jumpAtk:{dur:0.56,hitAt:[0.14,0.34],dmg:9,range:1.6,stun:0.36,push:3.0,qi:9,name:"飛燕投林"},
-  ult:{dur:1.35,hitAt:[0.2,1.1],dmg:5,range:2.1,stun:0.34,push:1.2,qi:0,name:"流星趕月"}
+  ult:{dur:2.1,hitAt:[0.55,1.65],dmg:4,range:2.1,stun:0.34,push:1.2,qi:0,name:"流星趕月"}
 };
+/* 流星趕月 timeline (seconds): 0-.45 charge in slow motion, then five
+   pass-through strikes at these times (dash through the foe, alternating
+   sides, meteor trail + afterimage each), final strike knocks down,
+   1.62-2.1 sheathe freeze. Damage 4+4+4+4+9 = 25, as before. */
+var ULT_TICKS=[0.58,0.80,1.02,1.24,1.46];
 function makeFighter(cfg,x,facing){
   var modelRoot=new THREE.Group();
   modelRoot.position.set(x,PLATFORM_Y,0);
@@ -1051,7 +1190,8 @@ function makeFighter(cfg,x,facing){
     input:{move:0,block:false,pressed:{}},
     cfg:cfg,recoil:0,stepSide:0,landT:0,landSeq:0,
     slashSpawned:false,streakT:0,ghostT:0,chargeT:0,tasselPos:0,tasselVel:0,lastTip:null,
-    ghostPool:[],ghostCursor:0,dodgeAlpha:1,prevVisualState:"idle"
+    ghostPool:[],ghostCursor:0,dodgeAlpha:1,prevVisualState:"idle",
+    ultFxStage:-1,ultSide:1,ultLastX:x,ultRing2:false
   };
   var glow=new THREE.Sprite(new THREE.SpriteMaterial({map:spriteTex,color:cfg.trail,transparent:true,
     opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
@@ -1081,12 +1221,18 @@ function startAttack(f,actionName){
   f.action=a; /* setState cleared it for non-ult guard above */
   SFX.swing(actionName==="heavy"||actionName==="ult");
   if(actionName==="ult"){
-    f.qi=0;SFX.ult();showMoveName("流星趕月");
-    document.body.classList.add("cine");
-    setTimeout(function(){document.body.classList.remove("cine");},900);
-    game.slowmo=Math.max(game.slowmo,0.35);
+    /* 蓄勢: step back, held breath, slow motion, camera pushes in
+       (cine bars follow the ult state in the frame loop) */
+    var foe=fighters[1-fighters.indexOf(f)];
+    f.qi=0;f.ultFxStage=-1;f.ultRing2=false;f.ultLastX=f.x;
+    f.ultSide=(f.x-foe.x)!==0?Math.sign(f.x-foe.x):f.facing;
+    f.vx=-f.facing*1.1;
+    SFX.ultCharge();SFX.ult();showMoveName("流星趕月");
+    if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
     spawnGroundRing(f.x,f.cfg.trail,true);
-    screenFlash(0.35);fovPunch=Math.max(fovPunch,3.2);bloomPulse=Math.max(bloomPulse,0.55);
+    spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
+    screenFlash(0.28);fovPunch=Math.max(fovPunch,2.0);bloomPulse=Math.max(bloomPulse,0.55);
+    buzz(24);
   }
   if(actionName==="light3"||actionName==="heavy")showMoveName(a.name);
 }
@@ -1210,17 +1356,45 @@ function checkKO(attacker,defender){
 function resolveAttackHit(f,foe){
   var a=f.action;if(!a)return;
   if(f.state==="ult"){
-    /* dash toward foe, strike in ticks */
-    var dist=foe.x-f.x;
-    if(Math.abs(dist)>1.05)f.x+=Math.sign(dist)*Math.min(Math.abs(dist)-1.0,7.5*lastDt);
-    var tickTimes=[0.28,0.48,0.68,0.88,1.08];
-    if(f.ultHits<5&&f.t>=tickTimes[f.ultHits]){
-      f.ultHits++;
-      if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&foe.invuln<=0&&foe.state!=="down"&&foe.state!=="ko"){
-        applyHit(f,foe,a,f.ultHits>=5);
-      }else{
-        SFX.swing(false);
+    if(f.t<0.45){ /* charge: settle the back-step, hold position */
+      f.vx=lerp(f.vx,0,1-Math.exp(-7*lastDt));
+      return;
+    }
+    if(f.ultHits<5){
+      var tick=ULT_TICKS[f.ultHits];
+      /* arrive on alternating sides of the foe: through, back, through... */
+      var side=(f.ultHits%2===0)?-f.ultSide:f.ultSide;
+      var targetX=clamp(foe.x+side*0.95,-ARENA_X,ARENA_X);
+      if(f.t>=tick-0.17){ /* meteor dash window, then a held pose */
+        var dist=targetX-f.x;
+        if(Math.abs(dist)>0.02){
+          f.facing=dist>0?1:-1;
+          var step=Math.min(Math.abs(dist),Math.max(17,Math.abs(dist)/0.14)*lastDt);
+          f.x+=Math.sign(dist)*step;
+        }
       }
+      if(Math.abs(foe.x-f.x)>0.05&&f.t>=tick-0.03)
+        f.facing=foe.x>f.x?1:-1; /* turn back to the foe on arrival */
+      if(f.t>=tick){
+        f.ultHits++;
+        var final=f.ultHits>=5;
+        if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&foe.invuln<=0&&
+           foe.state!=="down"&&foe.state!=="ko"){
+          var tickAction={dmg:final?9:4,stun:final?0.5:0.34,
+            push:final?5.4:1.1,qi:0,knock:final,name:a.name};
+          var res=applyHit(f,foe,tickAction,final);
+          if(final&&res==="hit"){
+            game.hitstop=Math.max(game.hitstop,0.13);
+            game.shake=Math.max(game.shake,reducedMotion?0:0.36);
+            if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.5);
+          }
+        }else{
+          SFX.swing(false); /* cut through empty air */
+        }
+      }
+    }else{
+      f.vx=lerp(f.vx,0,1-Math.exp(-8*lastDt)); /* sheathe freeze */
+      if(Math.abs(foe.x-f.x)>0.05)f.facing=foe.x>f.x?1:-1;
     }
     return;
   }
@@ -1353,9 +1527,15 @@ function updateHUD(){
     ultBtn.classList.toggle("ready",localF.qi>=100);
   }
   var cooling=localF.state==="attack"||localF.state==="ult";
-  ["light","heavy"].forEach(function(act){
+  var cdPct=0;
+  if(cooling&&localF.action&&localF.action.dur>0)
+    cdPct=clamp((localF.action.dur-localF.t)/localF.action.dur,0,1)*100;
+  ["light","heavy","dodge","jump","block"].forEach(function(act){
     var b=document.querySelector('.skillBtn[data-t="'+act+'"]');
-    if(b)b.classList.toggle("cooling",cooling);
+    if(!b)return;
+    var cd=(act==="light"||act==="heavy")&&cooling;
+    b.classList.toggle("cooling",!!cd);
+    b.style.setProperty("--cd",(cd?cdPct:0)+"%");
   });
 }
 
@@ -1363,7 +1543,7 @@ function updateHUD(){
 function resetFighter(f,x,facing){
   f.x=x;f.y=0;f.vx=0;f.vy=0;f.facing=facing;f.hp=100;f.qi=0;
   f.state="idle";f.t=0;f.action=null;f.actionName="";f.buffered=null;f.invuln=0;f.flash=0;
-  f.stateSeq++;f.landT=0;f.recoil=0;f.trailAlpha=0;f.lastTip=null;
+  f.stateSeq++;f.landT=0;f.recoil=0;f.trailAlpha=0;f.lastTip=null;f.ultFxStage=-1;
   f.modelRoot.position.set(x,PLATFORM_Y,0);
   f.modelRoot.rotation.set(0,facing*Math.PI/2+f.cfg.modelYaw,0);
   f.trail.hist.length=0;
@@ -1384,12 +1564,12 @@ function startMatch(mode){
   game.mode=mode;game.round=1;
   if(mode==="net-host")setFighterNames(net.myNick||"青衫客",net.peerNick||"緋衣客");
   else if(mode==="net-guest")setFighterNames(net.peerNick||"青衫客",net.myNick||"緋衣客");
-  else setFighterNames("青衫客","緋衣客");
+  else setFighterNames(currentNick("青衫客"),"緋衣客"); /* single player: your nickname is P1 */
   fighters[0].wins=0;fighters[1].wins=0;
   fighters[1].ai=(mode==="ai")?makeAI(fighters[1]):null;
   if(mode==="net-host"){$("who1").textContent="你・房主";$("who2").textContent="對手";}
   else if(mode==="net-guest"){$("who1").textContent="對手・房主";$("who2").textContent="你";}
-  else{$("who1").textContent="P1";$("who2").textContent="AI";}
+  else{$("who1").textContent=fighters[0].name==="青衫客"?"P1":"P1・青衫客";$("who2").textContent="AI";}
   $("menu").classList.add("hidden");
   $("endScreen").classList.add("hidden");
   if(mode==="net-guest"){
@@ -2584,7 +2764,9 @@ function guestPredict(act){
     if(act==="heavy")showMoveName(ACTIONS.heavy.name);
   }else if(act==="ult"&&f.qi>=100){
     f.action=ACTIONS.ult;f.actionName="ult";f.state="ult";f.t=0;f.slashSpawned=false;
-    f.stateSeq++;net.pred={until:now+420};SFX.ult();showMoveName("流星趕月");
+    f.ultFxStage=-1;f.ultRing2=false;f.ultLastX=f.x;
+    f.stateSeq++;net.pred={until:now+420};SFX.ultCharge();SFX.ult();showMoveName("流星趕月");
+    if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
   }else if(act==="jump"&&f.y<=0.02){
     f.state="jump";f.t=0;f.action=null;f.actionName="";f.stateSeq++;net.pred={until:now+320};SFX.jump();
   }else if(act==="dodge"&&f.y<=0.02){
@@ -2799,7 +2981,7 @@ document.querySelectorAll(".skillBtn").forEach(function(btn){
 $("touchToggle").addEventListener("click",function(){
   document.body.classList.toggle("touchUI");ensureAudio();
 });
-$("btnAI").addEventListener("click",function(){leaveNet();startMatch("ai");});
+$("btnAI").addEventListener("click",function(){tryFullscreen();leaveNet();startMatch("ai");});
 $("btnNet").addEventListener("click",function(){
   ensureAudio();
   showInAppWarn();
@@ -2808,19 +2990,22 @@ $("btnNet").addEventListener("click",function(){
 });
 (function initNickAndMute(){
   var savedNick=loadNick();
-  if(savedNick)$("nickInput").value=savedNick;
+  if(savedNick){$("nickInput").value=savedNick;net.myNick=savedNick;
+    setFighterNames(savedNick,"緋衣客");}
   try{muted=getRoomBackend().store.getItem("shuangjian.mute.v1")==="1";}catch(e){}
   $("btnMute").textContent=muted?"♪ 聲音關":"♪ 聲音開";
 })();
 $("nickInput").addEventListener("input",function(e){
   var nick=sanitizeNick(e.target.value);
-  if(nick){net.myNick=nick;saveNick(nick);}
+  if(nick){net.myNick=nick;saveNick(nick);
+    if(game.mode==="menu"||game.mode==="ai")
+      setFighterNames(nick,fighters[1].name);}
 });
 $("nickInput").addEventListener("keydown",function(e){e.stopPropagation();});
 $("btnMute").addEventListener("click",function(){ensureAudio();setMuted(!muted);});
-$("btnCreate").addEventListener("click",createRoom);
+$("btnCreate").addEventListener("click",function(){tryFullscreen();createRoom();});
 $("btnCloseRoom").addEventListener("click",function(){ensureAudio();closeRoom();});
-$("btnJoin").addEventListener("click",function(){joinRoom($("roomInput").value);});
+$("btnJoin").addEventListener("click",function(){tryFullscreen();joinRoom($("roomInput").value);});
 $("roomInput").addEventListener("input",function(e){
   e.target.value=sanitizeRoomCode(e.target.value);
 });
@@ -2862,6 +3047,7 @@ $("netStatus").addEventListener("click",function(){
   }
 });
 $("btnRematch").addEventListener("click",function(){
+  tryFullscreen();
   if(game.mode==="net-host"){
     startMatch("net-host");
     if(net.conn&&net.conn.open){try{net.conn.send({type:"start",nick:net.myNick});}catch(e){}sendSnapshot();}
@@ -2965,6 +3151,54 @@ function updateFighterVisual(f,foe,dt,time){
   }else if(f.currentAction){
     f.currentAction.timeScale=d.ts;
   }
+  if(f.state==="ult"){
+    /* stage 0 = charge, 1-5 = pass-through strikes, 6 = sheathe freeze */
+    var stage=f.t>1.62?6:0;
+    if(stage===0)for(var ui=0;ui<5;ui++)if(f.t>=ULT_TICKS[ui])stage=ui+1;
+    if(stage!==f.ultFxStage){
+      f.ultFxStage=stage;
+      if(stage===0){
+        playClip(f,"ult",{loop:false,fade:0.08,restart:true,timeScale:0.5,startTime:0});
+      }else if(stage<=5){
+        /* fresh swing per strike, faster than the raw clip */
+        playClip(f,"ult",{loop:false,fade:0.03,restart:true,
+          timeScale:stage<5?2.8:1.7,startTime:0.42});
+        var fromX=Math.abs(f.ultLastX-f.x)>1.2?f.ultLastX:
+          foe.x-Math.sign((f.x-foe.x)||f.facing)*2.1;
+        spawnMeteor(fromX,PLATFORM_Y+f.y+1.28,f.x,PLATFORM_Y+f.y+1.28,
+          f.cfg.trail,stage>=5);
+        spawnGhost(f);
+        var slashAngles=[-0.6,2.2,-1.15,1.65,-0.35];
+        spawnSlash(f,f.cfg.trail,stage>=5,slashAngles[stage-1]);
+        f.dodgeDir=f.facing;
+        if(!reducedMotion)spawnSpeedLines(f);
+        SFX.ultSlash(stage);
+        game.shake=Math.max(game.shake,reducedMotion?0:(stage>=5?0.3:0.09));
+        bloomPulse=Math.max(bloomPulse,stage>=5?0.9:0.4);
+        if(stage>=5){ /* closing strike: shockwave + leaves + flash */
+          var fx=(f.x+foe.x)/2,fy=PLATFORM_Y+foe.y+1.2;
+          spawnRing(fx,fy,0.34,0xffe9b0);
+          spawnRing(fx,fy,0.4,0xffffff);
+          spawnRing(fx,fy,0.28,f.cfg.trail);
+          spawnGroundRing(foe.x,0xffd76a,true);
+          spawnHitFlash(fx,fy,0xffe9b0,2.6);
+          burst(fx,fy,0.3,0xffe9b0,60,5.4,4.2);
+          burstLeaves(foe.x,PLATFORM_Y+0.7,f.facing);
+          screenFlash(0.8);fovPunch=Math.max(fovPunch,3.4);
+          SFX.ultFinal();buzz(55);
+        }
+      }else{
+        playClip(f,"idle",{loop:true,fade:0.35,restart:true,timeScale:0.7});
+        spawnDust(f.x,PLATFORM_Y+0.05,6,1.0,0.7);
+        spawnGroundRing(f.x,f.cfg.trail,false);
+      }
+    }
+    if(f.currentAction)
+      f.currentAction.timeScale=stage===0?0.5:(stage<=5?(stage<5?2.8:1.7):0.7);
+    f.ultLastX=f.x;
+  }else if(f.ultFxStage!==-1){
+    f.ultFxStage=-1;
+  }
   if(f.mixer)f.mixer.update(dt);
   /* walk step dust */
   if(f.state==="walk"&&game.phase==="fight"){
@@ -2985,19 +3219,23 @@ function updateFighterVisual(f,foe,dt,time){
   }
   updateGhosts(f,dt);
   if(f.state==="ult"){
-    if(f.t<0.22){
+    if(f.t<0.45){ /* charge: motes spiral in, second ground ring at the peak */
       f.chargeT-=dt;
-      if(f.chargeT<=0){f.chargeT=0.028;
+      if(f.chargeT<=0){f.chargeT=0.024;
         var ang=Math.random()*Math.PI*2;
-        burst(f.x+Math.cos(ang)*0.9,PLATFORM_Y+f.y+1.05+Math.sin(ang)*0.55,0.3,
-          f.cfg.trail,4,0.5,0.5);}
-    }else{
+        var rr=1.15-f.t*1.1;
+        burst(f.x+Math.cos(ang)*rr,PLATFORM_Y+f.y+1.05+Math.sin(ang)*rr*0.62,0.3,
+          f.cfg.trail,4,0.35,0.4);}
+      if(f.t>=0.3&&!f.ultRing2){f.ultRing2=true;
+        spawnGroundRing(f.x,0xffe9b0,true);
+        spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,0xffe9b0);}
+    }else if(f.t<1.62){ /* strikes: streaks + afterimages between cuts */
       f.streakT-=dt;
-      if(f.streakT<=0){f.streakT=0.035;spawnStreak(f,f.cfg.trail);}
+      if(f.streakT<=0){f.streakT=0.032;spawnStreak(f,f.cfg.trail);}
     }
   }
   /* slash arc at strike moment */
-  if((f.state==="attack"||f.state==="ult")&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
+  if(f.state==="attack"&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
     f.slashSpawned=true;
     var angMap={light1:-0.5,light2:2.4,light3:1.35,heavy:-0.9,jumpAtk:1.1,ult:-0.5};
     spawnSlash(f,f.cfg.trail,f.action.dmg>=10,angMap[f.actionName]||-0.5);
@@ -3058,6 +3296,7 @@ function updateFighterVisual(f,foe,dt,time){
     var tipSpeed=f.lastTip?tipV.distanceTo(f.lastTip)/Math.max(dt,0.001):0;
     f.lastTip=tipV.clone();
     var wantAlpha=swinging?clamp(0.55+tipSpeed*0.06,0.55,1):0;
+    if(f.state==="ult")wantAlpha=f.t<0.45?0.4:(f.t<1.72?1:0.25);
     f.trailAlpha=lerp(f.trailAlpha,wantAlpha,1-Math.exp(-(swinging?36:4.2)*dt));
     f.trail.push(tipV,baseV,f.trailAlpha);
     /* tassel inertia (built-in sword's tassel is skinned, nothing to swing) */
@@ -3069,9 +3308,11 @@ function updateFighterVisual(f,foe,dt,time){
     }
     if(f.glow){
       f.glow.position.copy(tipV).lerp(baseV,0.35);
-      var glowWant=(f.state==="ult"&&f.t<0.24)?1:f.trailAlpha*0.85;
+      var glowWant=(f.state==="ult"&&f.t<1.72)?1:f.trailAlpha*0.85;
       f.glow.material.opacity=lerp(f.glow.material.opacity,glowWant,1-Math.exp(-18*dt));
-      var gs=0.95+f.trailAlpha*1.25+((f.state==="ult"&&f.t<0.24)?0.8:0);
+      var gs=0.95+f.trailAlpha*1.25+
+        ((f.state==="ult"&&f.t<0.45)?0.5+f.t*2.2:0)+
+        ((f.state==="ult"&&f.t>=0.45&&f.t<1.62)?0.9:0);
       f.glow.scale.set(gs,gs,1);
     }
   }
@@ -3191,12 +3432,6 @@ if(QUALITY==="desktop"&&!SOFTWARE_GL&&THREE.EffectComposer&&THREE.UnrealBloomPas
     if(THREE.OutputPass)composer.addPass(new THREE.OutputPass());
   }catch(e){composer=null;}
 }
-function qualityLabel(){
-  $("qualityTag").textContent=composer?
-    "畫質：桌機（HDRI＋Bloom＋2048 陰影）":
-    "畫質：流暢（HDRI＋"+((QUALITY==="desktop"&&!SOFTWARE_GL)?"2048":"1024")+" 陰影）";
-}
-qualityLabel();
 
 function resize(){
   var w=window.innerWidth,h=window.innerHeight;
@@ -3208,10 +3443,16 @@ function resize(){
   if(composer)composer.setSize(w,h);
 }
 window.addEventListener("resize",resize);
+window.addEventListener("orientationchange",function(){
+  setTimeout(resize,60);setTimeout(resize,320);
+});
+document.addEventListener("fullscreenchange",function(){setTimeout(resize,60);});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",resize);
 resize();
 
 /* ================= Main loop ================= */
 var clock=new THREE.Clock();
+var lastWinW=window.innerWidth,lastWinH=window.innerHeight;
 var elapsed=0,demoT=2.2,demoAlt=0,hudT=1;
 var fpsAcc=0,fpsN=0,fpsWatchT=0,downgraded=false;
 var camX=0,camDist=10.5;
@@ -3220,13 +3461,16 @@ function frame(){
   try{
     var realDt=Math.min(clock.getDelta(),0.05);
     elapsed+=realDt;
+    if(window.innerWidth!==lastWinW||window.innerHeight!==lastWinH){
+      lastWinW=window.innerWidth;lastWinH=window.innerHeight;resize();
+    }
     /* fps watchdog: downgrade once if struggling */
     if(!downgraded&&game.phase==="fight"){
       fpsAcc+=realDt;fpsN++;fpsWatchT+=realDt;
       if(fpsWatchT>3){
         if(fpsAcc/Math.max(1,fpsN)>0.026){
           downgraded=true;composer=null;
-          renderer.setPixelRatio(1.15);resize();qualityLabel();
+          renderer.setPixelRatio(1.15);resize();
         }
         fpsAcc=0;fpsN=0;fpsWatchT=0;
       }
@@ -3312,6 +3556,9 @@ function frame(){
     updateDust(dt);
     updateSlashes(dt);
     updateStreaks(dt);
+    updateMeteors(dt);
+    document.body.classList.toggle("cine",
+      fighters[0].state==="ult"||fighters[1].state==="ult");
     updateSpeedLines(dt);
     updateDmg(realDt);
     flashLevel=Math.max(0,flashLevel-realDt*3.4);
@@ -3350,7 +3597,20 @@ function frame(){
       wantX=Math.sin(elapsed*0.16)*1.7;
       wantDist=aspect>1.05?10.2:12.0;
     }
-    var ck=1-Math.exp(-4.5*realDt);
+    var ultF=fighters[0].state==="ult"?fighters[0]:
+      (fighters[1].state==="ult"?fighters[1]:null);
+    var camRate=4.5;
+    if(ultF&&game.phase==="fight"){
+      var ultFoe=fighters[1-fighters.indexOf(ultF)];
+      if(ultF.t<0.45){ /* close-up on the charging swordsman */
+        wantX=clamp(ultF.x*0.82,-3.8,3.8);
+        wantDist*=0.78;camRate=6.5;
+      }else if(ultF.t<1.72){ /* track the pass-through strikes */
+        wantX=clamp((ultF.x*0.62+ultFoe.x*0.38)*0.8,-3.8,3.8);
+        wantDist*=0.9;camRate=8;
+      }
+    }
+    var ck=1-Math.exp(-camRate*realDt);
     camX=lerp(camX,wantX,ck);
     camDist=lerp(camDist,wantDist,ck);
     game.shake=Math.max(0,game.shake-realDt*1.25);

@@ -12,16 +12,23 @@
     --bottom-pad:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%;overflow:hidden;background:#17121c;color:var(--ink);
+  html,body{position:fixed;inset:0;width:100%;height:100%;height:100dvh;overflow:hidden;
+    overscroll-behavior:none;touch-action:none;background:#17121c;color:var(--ink);
+    -webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-touch-callout:none;
     font-family:"Songti TC","Noto Serif TC","PMingLiU","SimSun",serif;user-select:none;-webkit-user-select:none}
-  #gl{position:fixed;inset:0;touch-action:none}
-  #gl canvas{display:block}
+  /* manipulation = no double-tap zoom delay/zoom on any control;
+     inputs keep native behaviour (font >=16px so iOS never focus-zooms) */
+  button{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+  input{touch-action:manipulation}
+  #gl{position:fixed;inset:0;width:100%;height:100%;height:100dvh;touch-action:none}
+  #gl canvas{display:block;width:100%!important;height:100%!important;touch-action:none}
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:3;
     background:radial-gradient(ellipse at 50% 42%,transparent 55%,rgba(5,3,10,.55) 100%)}
   .bar{position:fixed;left:0;right:0;height:0;background:#000;z-index:6;transition:height .28s ease;pointer-events:none}
   #barTop{top:0}#barBot{bottom:0}
   body.cine .bar{height:7vh}
-  #hud{position:fixed;top:0;left:0;right:0;z-index:5;padding:10px 14px 0;pointer-events:none;
+  #hud{position:fixed;top:0;left:0;right:0;z-index:5;pointer-events:none;
+    padding:calc(10px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) 0 calc(14px + env(safe-area-inset-left,0px));
     display:flex;align-items:flex-start;gap:10px}
   .side{flex:1;min-width:0}
   .side.right{text-align:right}
@@ -73,30 +80,39 @@
     text-shadow:0 0 10px rgba(255,150,40,.75),0 2px 6px #000;transform:translate(-50%,-50%);
     animation:dmgPop .22s cubic-bezier(.16,1.6,.3,1)}
   @keyframes dmgPop{0%{transform:translate(-50%,-50%) scale(1.9)}100%{transform:translate(-50%,-50%) scale(1)}}
-  #credit .short{display:none}
-  @media (max-width:640px){#credit .short{display:inline}}
-  #credit{position:fixed;left:10px;bottom:calc(8px + var(--bottom-pad));z-index:5;font-size:11px;line-height:1.5;
-    color:rgba(243,234,216,.92);text-shadow:0 1px 4px #000;pointer-events:none;max-width:62vw;background:rgba(8,6,12,.55);padding:3px 7px}
-  #qualityTag{position:fixed;right:10px;top:calc(64px + 2vw);z-index:5;font-size:10px;letter-spacing:.15em;
-    color:rgba(243,234,216,.55);text-shadow:0 1px 4px #000;pointer-events:none;text-align:right}
+  .menuCredit{margin-top:14px;padding-top:10px;border-top:1px solid rgba(232,196,118,.22);
+    text-align:center;font-size:10px;line-height:1.7;letter-spacing:.08em;color:rgba(243,234,216,.5)}
   .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
     background:linear-gradient(180deg,rgba(8,5,14,.42),rgba(8,5,14,.78));padding:14px}
   .overlay.hidden{display:none}
   /* ===== Cover-art main menu: key art fills the screen, buttons dock below the title ===== */
-  #menu{align-items:flex-end;padding:0 14px calc(14px + var(--bottom-pad));
+  #menu{align-items:flex-end;padding:0 14px calc(14px + var(--bottom-pad));overflow:hidden;
+    background:#17121c}
+  /* full-bleed menu: blurred cover fill (::before) behind the sharp art
+     (::after), so tall phones get no empty void and the title/fighters
+     stay crisp on top */
+  #menu::before{content:"";position:absolute;inset:-24px;z-index:0;pointer-events:none;
+    background:var(--cover-img,linear-gradient(transparent,transparent)) center/cover no-repeat;
+    filter:blur(22px) brightness(.48) saturate(1.15);transform:scale(1.12)}
+  #menu::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
     background:linear-gradient(180deg,rgba(8,5,14,0) 40%,rgba(8,5,14,.45) 72%,rgba(8,5,14,.9) 100%),
-      var(--cover-img,linear-gradient(transparent,transparent)) center 36%/cover no-repeat #17121c}
-  #menu .panel{max-width:700px;max-height:50dvh;background:rgba(10,8,15,.85)}
+      var(--cover-img,linear-gradient(transparent,transparent)) center 36%/cover no-repeat}
+  #menu .panel{position:relative;z-index:1;max-width:700px;max-height:50dvh;background:rgba(10,8,15,.85)}
+  .rotateHint{display:none;text-align:center;font-size:11.5px;letter-spacing:.3em;text-indent:.3em;
+    color:var(--gold);margin-top:10px}
+  @media (orientation:portrait) and (pointer:coarse){.rotateHint{display:block}}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   @media (max-aspect-ratio:1/1){
     /* Portrait: show the whole 16:9 cover at full width so title and both fighters stay complete */
-    #menu{background:var(--cover-img,linear-gradient(transparent,transparent)) center top/100% auto no-repeat #17121c}
+    #menu::after{background:linear-gradient(180deg,rgba(8,5,14,0) 34%,rgba(8,5,14,.5) 62%,rgba(8,5,14,.92) 100%),
+      var(--cover-img,linear-gradient(transparent,transparent)) center top/100% auto no-repeat}
     #menu .panel{max-height:calc(100dvh - 56.25vw - 28px - var(--bottom-pad))}
   }
   @media (max-height:500px) and (orientation:landscape){
     #menu .panel{max-height:66dvh}
   }
   .panel{background:var(--panel);border:1px solid var(--gold-dim);backdrop-filter:blur(7px);
+    touch-action:pan-y;overscroll-behavior:contain;
     max-width:640px;width:100%;max-height:calc(100dvh - 28px);overflow-y:auto;padding:22px 26px 20px;
     box-shadow:0 24px 70px rgba(0,0,0,.7)}
   .kicker{text-align:center;letter-spacing:.65em;font-size:11px;color:var(--gold);text-indent:.65em}
@@ -105,11 +121,24 @@
   #loadNote{text-align:center;font-size:13px;letter-spacing:.25em;color:var(--gold);margin-bottom:12px}
   .sub{text-align:center;font-size:13px;letter-spacing:.3em;color:#d8c9a4;margin-bottom:16px}
   .modes{display:flex;gap:12px;flex-wrap:wrap}
-  .modeBtn{flex:1 1 200px;min-height:64px;background:linear-gradient(180deg,rgba(232,196,118,.16),rgba(232,196,118,.05));
-    border:1px solid var(--gold);color:var(--ink);font-family:inherit;cursor:pointer;padding:12px 10px;text-align:center}
+  .modeBtn{flex:1 1 200px;min-height:64px;color:var(--ink);font-family:inherit;cursor:pointer;
+    padding:12px 10px;text-align:center;border:1px solid var(--gold);
+    background:
+      linear-gradient(var(--gold),var(--gold)) left top/14px 2px,
+      linear-gradient(var(--gold),var(--gold)) left top/2px 14px,
+      linear-gradient(var(--gold),var(--gold)) right top/14px 2px,
+      linear-gradient(var(--gold),var(--gold)) right top/2px 14px,
+      linear-gradient(var(--gold),var(--gold)) left bottom/14px 2px,
+      linear-gradient(var(--gold),var(--gold)) left bottom/2px 14px,
+      linear-gradient(var(--gold),var(--gold)) right bottom/14px 2px,
+      linear-gradient(var(--gold),var(--gold)) right bottom/2px 14px,
+      linear-gradient(180deg,rgba(232,196,118,.18),rgba(20,14,10,.55) 55%,rgba(232,196,118,.07));
+    background-repeat:no-repeat;
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,240,200,.25),0 10px 26px rgba(0,0,0,.45)}
   .modeBtn b{display:block;font-size:20px;letter-spacing:.3em;text-indent:.3em}
   .modeBtn span{display:block;font-size:11.5px;color:#cfc0a0;margin-top:5px;letter-spacing:.12em;line-height:1.6}
-  .modeBtn:hover,.modeBtn:active{background:linear-gradient(180deg,rgba(232,196,118,.34),rgba(232,196,118,.12))}
+  .modeBtn:active{filter:brightness(1.35);transform:translateY(1px)}
+  @media (hover:hover){.modeBtn:hover{filter:brightness(1.22)}}
   .keys{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;font-size:12.5px;line-height:1.75;color:#e6dcc4}
   .keys h3{font-size:13px;letter-spacing:.3em;margin-bottom:2px}
   .keys .c1{color:var(--p1)} .keys .c2{color:var(--p2)}
@@ -127,57 +156,104 @@
     border:1px solid #ff7a6a;border-radius:6px;color:#ffd9d2;padding:8px 12px;
     font-size:12.5px;line-height:1.5;display:none;white-space:pre-wrap;
     pointer-events:none;text-align:center}
-  /* ===== Mobile-game controls: left virtual joystick, right arc skill buttons ===== */
+  /* ===== Mobile-game controls: wuxia medallion buttons =====
+     Dark glass disc, double gold ring (border + inset ::after ring),
+     engraved SVG icon in the move's accent colour + small label,
+     press-in feedback, conic cooldown sweep (--cd) and qi ring (--qi). */
   #touch{position:fixed;inset:auto 0 0 0;z-index:8;display:none;justify-content:space-between;
-    align-items:flex-end;padding:0 16px calc(16px + var(--bottom-pad));pointer-events:none}
+    align-items:flex-end;pointer-events:none;
+    padding:0 calc(16px + env(safe-area-inset-right,0px)) calc(16px + var(--bottom-pad)) calc(16px + env(safe-area-inset-left,0px))}
   body.touchUI #touch{display:flex}
   #joyBase{pointer-events:auto;position:relative;width:136px;height:136px;border-radius:50%;
-    background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.10),rgba(10,8,16,.38) 62%,rgba(10,8,16,.55));
-    border:2px solid rgba(243,234,216,.38);touch-action:none;backdrop-filter:blur(2px);
-    box-shadow:inset 0 0 24px rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.35)}
-  #joyBase .joyArrow{position:absolute;top:50%;transform:translateY(-50%);font-size:15px;
-    color:rgba(243,234,216,.55);pointer-events:none}
-  #joyBase .joyArrow.l{left:11px}#joyBase .joyArrow.r{right:11px}
-  #joyBase .joyArrow.u{left:50%;top:7px;transform:translateX(-50%)}
-  #joyBase .joyArrow.d{left:50%;top:auto;bottom:7px;transform:translateX(-50%)}
+    touch-action:none;backdrop-filter:blur(3px);
+    background:
+      radial-gradient(circle at 50% 38%,rgba(255,244,214,.20),rgba(255,244,214,0) 48%),
+      radial-gradient(circle at 50% 55%,rgba(24,20,32,.42),rgba(8,6,14,.66) 78%);
+    border:1.5px solid rgba(232,196,118,.75);
+    box-shadow:inset 0 0 0 2px rgba(0,0,0,.55),inset 0 0 0 4px rgba(232,196,118,.28),
+      inset 0 -16px 26px rgba(0,0,0,.55),inset 0 12px 20px rgba(255,255,255,.10),
+      0 10px 24px rgba(0,0,0,.5),0 0 16px rgba(232,196,118,.18)}
+  #joyBase::before{content:"";position:absolute;inset:7px;border-radius:50%;pointer-events:none;
+    border:1px solid rgba(232,196,118,.35);
+    background:repeating-conic-gradient(from -1deg,rgba(232,196,118,.5) 0deg 2deg,transparent 2deg 30deg);
+    -webkit-mask:radial-gradient(circle,transparent 78%,#000 80%,#000 88%,transparent 90%);
+            mask:radial-gradient(circle,transparent 78%,#000 80%,#000 88%,transparent 90%)}
+  #joyBase .joyArrow{position:absolute;top:50%;transform:translateY(-50%);width:14px;height:14px;
+    color:rgba(232,196,118,.8);pointer-events:none;filter:drop-shadow(0 1px 3px #000)}
+  #joyBase .joyArrow svg{width:100%;height:100%;display:block}
+  #joyBase .joyArrow.l{left:10px}#joyBase .joyArrow.r{right:10px}
+  #joyBase .joyArrow.u{left:50%;top:8px;transform:translateX(-50%)}
+  #joyBase .joyArrow.d{left:50%;top:auto;bottom:8px;transform:translateX(-50%)}
   #joyKnob{position:absolute;left:50%;top:50%;width:58px;height:58px;border-radius:50%;
-    transform:translate(-50%,-50%);
-    background:radial-gradient(circle at 38% 32%,rgba(255,255,255,.55),rgba(200,190,170,.32) 45%,rgba(60,52,44,.55));
-    border:2px solid rgba(243,234,216,.65);box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:none}
-  #joyBase.active{border-color:rgba(232,196,118,.85)}
+    transform:translate(-50%,-50%);pointer-events:none;
+    background:
+      radial-gradient(circle at 38% 30%,rgba(255,250,232,.85),rgba(232,196,118,.38) 42%,rgba(70,54,30,.72) 78%,rgba(30,22,14,.85));
+    border:1.5px solid rgba(255,233,176,.9);
+    box-shadow:inset 0 0 0 2px rgba(0,0,0,.45),inset 0 -8px 14px rgba(0,0,0,.5),
+      0 6px 16px rgba(0,0,0,.55),0 0 12px rgba(232,196,118,.35)}
+  #joyKnob::after{content:"";position:absolute;inset:9px;border-radius:50%;
+    border:1px solid rgba(255,240,200,.55)}
+  #joyBase.active{border-color:#ffe9b0;box-shadow:inset 0 0 0 2px rgba(0,0,0,.55),
+    inset 0 0 0 4px rgba(255,233,176,.5),inset 0 -16px 26px rgba(0,0,0,.55),
+    0 10px 24px rgba(0,0,0,.5),0 0 24px rgba(232,196,118,.55)}
   #btnCluster{position:relative;width:248px;height:224px;pointer-events:none}
-  .skillBtn{pointer-events:auto;position:absolute;border-radius:50%;touch-action:none;
-    font-family:inherit;font-weight:900;color:var(--ink);cursor:pointer;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
-    background:radial-gradient(circle at 38% 30%,rgba(255,255,255,.28),rgba(14,12,22,.52) 58%,rgba(8,6,14,.68));
-    border:2px solid rgba(243,234,216,.55);backdrop-filter:blur(2px);
-    box-shadow:inset 0 0 18px rgba(0,0,0,.5),0 6px 16px rgba(0,0,0,.4);
-    transition:transform .07s ease,filter .07s ease;text-shadow:0 1px 5px #000}
-  .skillBtn .ic{font-size:21px;line-height:1.05}
-  .skillBtn .lb{font-size:11px;letter-spacing:.18em;text-indent:.18em;line-height:1.2;opacity:.92}
-  .skillBtn.on{transform:scale(1.14);filter:brightness(1.65)}
-  .skillBtn[data-t="light"]{width:96px;height:96px;right:2px;bottom:2px;
-    border-color:rgba(255,215,106,.95);background:radial-gradient(circle at 38% 30%,rgba(255,240,200,.5),rgba(150,100,20,.5) 58%,rgba(70,44,8,.68))}
-  .skillBtn[data-t="light"] .ic{font-size:30px}
+  .skillBtn{--acc:#e8c476;--accSoft:rgba(232,196,118,.35);--cd:0%;
+    pointer-events:auto;position:absolute;border-radius:50%;touch-action:none;
+    font-family:inherit;font-weight:900;color:var(--ink);cursor:pointer;padding:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    background:
+      radial-gradient(circle at 50% 30%,rgba(255,246,222,.34),rgba(255,246,222,0) 46%),
+      radial-gradient(circle at 50% 58%,rgba(26,22,36,.50),rgba(7,5,13,.74) 80%);
+    border:1.5px solid var(--acc);backdrop-filter:blur(3px);
+    box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 0 0 4px rgba(232,196,118,.30),
+      inset 0 -14px 22px rgba(0,0,0,.58),inset 0 10px 18px rgba(255,255,255,.12),
+      0 8px 20px rgba(0,0,0,.5),0 0 14px var(--accSoft);
+    transition:transform .06s ease,filter .06s ease,box-shadow .06s ease;
+    text-shadow:0 1px 5px #000}
+  .skillBtn::after{content:"";position:absolute;inset:6px;border-radius:50%;pointer-events:none;
+    border:1px solid rgba(232,196,118,.42)}
+  .skillBtn::before{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:2;
+    background:conic-gradient(rgba(4,3,8,.62) var(--cd),transparent var(--cd))}
+  .skillBtn .ic{position:relative;z-index:1;width:26px;height:26px;color:var(--acc);
+    filter:drop-shadow(0 0 5px var(--accSoft)) drop-shadow(0 1px 3px #000)}
+  .skillBtn .ic svg{width:100%;height:100%;display:block}
+  .skillBtn .lb{position:relative;z-index:1;font-size:11px;letter-spacing:.3em;text-indent:.3em;
+    line-height:1.25;color:#f6ecd4}
+  .skillBtn.on{transform:scale(.92);filter:brightness(1.55);
+    box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 0 0 4px rgba(255,240,200,.55),
+      inset 0 -8px 16px rgba(0,0,0,.5),inset 0 6px 14px rgba(255,255,255,.22),
+      0 4px 12px rgba(0,0,0,.5),0 0 26px var(--accSoft)}
+  .skillBtn[data-t="light"]{width:98px;height:98px;right:2px;bottom:2px;
+    --acc:#ffd76a;--accSoft:rgba(255,183,60,.5)}
+  .skillBtn[data-t="light"] .ic{width:36px;height:36px}
   .skillBtn[data-t="light"] .lb{font-size:13px}
-  .skillBtn[data-t="heavy"]{width:68px;height:68px;right:108px;bottom:10px;border-color:rgba(255,122,77,.9)}
-  .skillBtn[data-t="block"]{width:64px;height:64px;right:8px;bottom:110px;border-color:rgba(127,224,255,.9)}
-  .skillBtn[data-t="dodge"]{width:64px;height:64px;right:84px;bottom:88px;border-color:rgba(160,255,190,.85)}
-  .skillBtn[data-t="jump"]{width:60px;height:60px;right:158px;bottom:66px;border-color:rgba(220,220,255,.8)}
-  .skillBtn[data-t="ult"]{width:72px;height:72px;right:150px;bottom:140px;border-color:rgba(127,224,255,.75);
-    --qi:0%}
-  .skillBtn[data-t="ult"]::before{content:"";position:absolute;inset:-2px;border-radius:50%;
-    background:conic-gradient(rgba(127,224,255,.55) var(--qi),transparent var(--qi));
-    -webkit-mask:radial-gradient(circle,transparent 58%,#000 60%);
-            mask:radial-gradient(circle,transparent 58%,#000 60%);pointer-events:none}
-  .skillBtn[data-t="ult"].ready{border-color:#bdefff;animation:ultPulse .55s infinite alternate}
-  @keyframes ultPulse{from{box-shadow:0 0 6px rgba(127,224,255,.5),inset 0 0 18px rgba(0,0,0,.5)}
-    to{box-shadow:0 0 22px rgba(127,224,255,.95),inset 0 0 18px rgba(0,0,0,.5)}}
-  .skillBtn.cooling{filter:grayscale(.7) brightness(.62)}
-  #touchToggle{position:fixed;right:10px;top:calc(118px + 2vw);z-index:9;min-height:36px;padding:6px 12px;
-    background:rgba(10,8,16,.55);border:1px solid rgba(232,196,118,.6);color:var(--ink);font-family:inherit;
-    font-size:12px;letter-spacing:.15em;cursor:pointer;border-radius:18px}
-  body.touchUI #credit{top:calc(76px + 2vw);bottom:auto;max-width:42vw}
+  .skillBtn[data-t="heavy"]{width:70px;height:70px;right:110px;bottom:10px;
+    --acc:#ff8a5c;--accSoft:rgba(255,122,77,.45)}
+  .skillBtn[data-t="block"]{width:66px;height:66px;right:8px;bottom:112px;
+    --acc:#7fe0ff;--accSoft:rgba(127,224,255,.42)}
+  .skillBtn[data-t="dodge"]{width:66px;height:66px;right:86px;bottom:90px;
+    --acc:#8ff0b3;--accSoft:rgba(120,255,170,.4)}
+  .skillBtn[data-t="jump"]{width:62px;height:62px;right:160px;bottom:68px;
+    --acc:#cfd6ff;--accSoft:rgba(180,190,255,.4)}
+  .skillBtn[data-t="ult"]{width:74px;height:74px;right:152px;bottom:142px;
+    --acc:#9fe8ff;--accSoft:rgba(127,224,255,.4);--qi:0%}
+  .skillBtn[data-t="ult"]::before{inset:-3px;z-index:0;
+    background:conic-gradient(rgba(159,232,255,.85) var(--qi),rgba(159,232,255,.10) var(--qi));
+    -webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);
+            mask:radial-gradient(circle,transparent 62%,#000 64%)}
+  .skillBtn[data-t="ult"].ready{--acc:#d8f6ff;animation:ultPulse .55s infinite alternate}
+  @keyframes ultPulse{from{box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 0 0 4px rgba(190,240,255,.4),
+      inset 0 -14px 22px rgba(0,0,0,.5),0 8px 20px rgba(0,0,0,.5),0 0 10px rgba(127,224,255,.55)}
+    to{box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 0 0 4px rgba(220,250,255,.75),
+      inset 0 -14px 22px rgba(0,0,0,.5),0 8px 20px rgba(0,0,0,.5),0 0 30px rgba(127,224,255,.95)}}
+  .skillBtn.cooling{filter:saturate(.35) brightness(.72)}
+  .skillBtn.cooling .ic{color:#b8ab8c}
+  #touchToggle{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));
+    top:calc(118px + 2vw + env(safe-area-inset-top,0px));z-index:9;min-height:34px;padding:6px 13px;
+    background:linear-gradient(180deg,rgba(40,32,22,.72),rgba(10,8,16,.72));
+    border:1px solid rgba(232,196,118,.65);color:var(--ink);font-family:inherit;
+    font-size:12px;letter-spacing:.22em;text-indent:.1em;cursor:pointer;border-radius:3px;
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,240,200,.22),0 6px 16px rgba(0,0,0,.4)}
   @media (max-width:700px) and (orientation:portrait){
     #joyBase{width:118px;height:118px}
     #btnCluster{transform:scale(.8);transform-origin:bottom right}
@@ -191,8 +267,6 @@
   @media (max-width:640px){
     .keys{grid-template-columns:1fr}
     .panel{padding:16px 16px 14px}
-    #credit{font-size:9px;max-width:44vw}
-    #credit .full{display:none}
   }
   #flash{position:fixed;inset:0;z-index:6;pointer-events:none;opacity:0;
     background:radial-gradient(ellipse at 50% 45%,rgba(255,240,200,.95),rgba(255,190,90,.35) 45%,transparent 72%)}
@@ -222,15 +296,20 @@
   #inAppWarn{display:none;margin-top:11px;padding:9px 11px;border:1px solid rgba(255,170,90,.65);
     background:rgba(120,60,10,.28);color:#ffd9ae;font-size:13px;line-height:1.7;text-align:center}
   .modeBtn:disabled{opacity:.45;cursor:default}
-  .nickRow{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+  .nickRow{display:flex;gap:10px;align-items:center;margin-bottom:6px;padding:9px 12px;
+    border:1px solid rgba(232,196,118,.5);background:rgba(0,0,0,.38);
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,240,200,.14)}
   .nickRow label{flex:0 0 auto;font-size:14px;letter-spacing:.3em;color:var(--gold);font-weight:900}
   #nickInput{flex:1 1 0;min-width:0;background:rgba(0,0,0,.6);border:1px solid var(--gold-dim);color:#ffe9b0;
     font-family:inherit;font-size:17px;font-weight:900;letter-spacing:.14em;text-align:center;padding:9px 6px}
   #nickInput::placeholder{color:rgba(243,234,216,.35);font-size:13px;letter-spacing:.1em;font-weight:400}
-  .nickHint{text-align:center;font-size:11.5px;line-height:1.65;color:#cbbd9c;margin-bottom:11px}
-  #btnMute{position:fixed;right:10px;top:calc(162px + 2vw);z-index:9;min-height:36px;padding:6px 12px;
-    background:rgba(10,8,16,.55);border:1px solid rgba(232,196,118,.6);color:var(--ink);font-family:inherit;
-    font-size:12px;letter-spacing:.15em;cursor:pointer;border-radius:18px}
+  .nickHint{text-align:center;font-size:11.5px;line-height:1.65;color:#cbbd9c;margin-bottom:12px}
+  #btnMute{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));
+    top:calc(160px + 2vw + env(safe-area-inset-top,0px));z-index:9;min-height:34px;padding:6px 13px;
+    background:linear-gradient(180deg,rgba(40,32,22,.72),rgba(10,8,16,.72));
+    border:1px solid rgba(232,196,118,.65);color:var(--ink);font-family:inherit;
+    font-size:12px;letter-spacing:.22em;text-indent:.1em;cursor:pointer;border-radius:3px;
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,240,200,.22),0 6px 16px rgba(0,0,0,.4)}
   #combo .d{font-size:13px;letter-spacing:.24em;color:#ffd76a;text-shadow:0 2px 6px #000;margin-top:1px}
   #combo.pop .n{animation:comboPop .2s cubic-bezier(.16,1.7,.3,1)}
   @keyframes comboPop{0%{transform:scale(1.55)}100%{transform:scale(1)}}
@@ -256,30 +335,28 @@
     <div class="pips"><div class="pip" id="pip20"></div><div class="pip" id="pip21"></div></div>
   </div>
 </div>
-<div id="qualityTag"></div>
 <div id="flash"></div>
 <div id="netStatus"><span class="dot"></span><span id="netStatusText">連線中…</span></div>
 <div id="combo"><div class="n" id="comboN">2</div><div class="t">連擊</div><div class="d" id="comboDmg"></div></div>
 <div id="moveName"></div>
 <div id="banner"><div id="bannerMain"></div><div id="bannerSub"></div></div>
-<div id="credit"><span class="full">素材：場景 Poly Haven CC0 PBR＋HDRI・青衫客模型由 Hunyuan3D-2.1 生成（程式化綁 Mixamo 相容骨架，外掛醒目金屬劍）・緋衣客 Soldier（Mixamo，經 three.js 範例散布，服裝換色，AI 模型待換）・劍術動畫 Quaternius Universal Animation Library CC0 重定向烘焙・連線 WebRTC P2P・three.js 渲染</span><span class="short">素材：Poly Haven CC0・青衫客 Hunyuan3D-2.1 生成・Quaternius CC0 動畫</span></div>
 <div class="overlay" id="menu">
   <div class="panel">
     <div class="kicker sr-only">零成本素材實證</div>
     <h1 class="sr-only">雙劍X戰</h1>
     <div class="sub sr-only">流星蝴蝶劍式招式・先贏兩回合</div>
     <div id="loadNote">角色載入中… 0/2</div>
+    <div class="nickRow">
+      <label for="nickInput">你的暱稱</label>
+      <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="nickHint">暱稱會顯示在血條上方：單人對 AI 你是青衫客、連線開房你是青衫客（房主）、加入你是緋衣客，雙方暱稱都會同步顯示，方便辨認彼此。暱稱會記在這台裝置。</div>
     <div class="modes">
       <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>青衫客出劍，緋衣客由 AI 操控<br>手機觸控亦可遊玩</span></button>
       <button class="modeBtn" id="btnNet" disabled><b>連線對戰</b><span>開房間取得房號，朋友輸入房號加入<br>手機亦可</span></button>
     </div>
     <div id="netPanel">
       <h3>連線對戰</h3>
-      <div class="nickRow">
-        <label for="nickInput">你的暱稱</label>
-        <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="nickHint">開房你是青衫客、加入你是緋衣客；暱稱會同步給對方並顯示在雙方血條上方，方便辨認彼此。暱稱會記在這台裝置。</div>
       <div class="netRow">
         <button class="modeBtn" id="btnCreate"><b>開房間</b><span>你是青衫客（房主）</span></button>
         <div class="netJoin">
@@ -312,6 +389,8 @@
       重擊擊倒、跳躍中輕擊為跳劈；閃避翻滾有無敵幀。命中與格擋累積<b>氣</b>，氣滿放<b>流星趕月</b>五段突襲。
       連線對戰時雙方都用同一套按鍵操作自己的劍客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
     </div>
+    <div class="rotateHint">橫向持機・戰場更寬</div>
+    <div class="menuCredit">素材來源：場景 Poly Haven CC0 PBR＋HDRI・青衫客模型 Hunyuan3D-2.1 生成・緋衣客 Soldier（Mixamo，經 three.js 範例散布）・劍術動畫 Quaternius Universal Animation Library CC0・連線 WebRTC P2P・three.js 渲染</div>
   </div>
 </div>
 <div class="overlay hidden" id="endScreen">
@@ -327,17 +406,19 @@
 </div>
 <div id="touch">
   <div id="joyBase" aria-label="虛擬搖桿：左右移動，上推跳躍，下推格擋">
-    <span class="joyArrow l">◀</span><span class="joyArrow r">▶</span>
-    <span class="joyArrow u">▲</span><span class="joyArrow d">▼</span>
+    <span class="joyArrow l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
+    <span class="joyArrow r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+    <span class="joyArrow u"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></span>
+    <span class="joyArrow d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></span>
     <div id="joyKnob"></div>
   </div>
   <div id="btnCluster">
-    <button class="skillBtn" data-t="ult" aria-label="大招 流星趕月"><span class="ic">流星</span><span class="lb">大招</span></button>
-    <button class="skillBtn" data-t="jump" aria-label="跳躍"><span class="ic">⤒</span><span class="lb">跳躍</span></button>
-    <button class="skillBtn" data-t="dodge" aria-label="閃避翻滾"><span class="ic">閃</span><span class="lb">閃避</span></button>
-    <button class="skillBtn" data-t="block" aria-label="格擋（按住）"><span class="ic">擋</span><span class="lb">格擋</span></button>
-    <button class="skillBtn" data-t="heavy" aria-label="重擊"><span class="ic">重</span><span class="lb">重擊</span></button>
-    <button class="skillBtn" data-t="light" aria-label="普攻 輕擊連段"><span class="ic">劍</span><span class="lb">普攻</span></button>
+    <button class="skillBtn" data-t="ult" aria-label="大招 流星趕月"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="16.5" cy="7.5" r="3.4"/><path d="M13.8 10.2L4 20"/><path d="M16.8 11.2L10.5 20"/><path d="M11.4 7.6L3.5 12.5"/><path d="M20.5 14.5l.01 0M6 4l.01 0"/></svg></span><span class="lb">大招</span></button>
+    <button class="skillBtn" data-t="jump" aria-label="跳躍"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V7"/><path d="M6 12l6-6 6 6"/><path d="M5 21.5h14"/></svg></span><span class="lb">跳躍</span></button>
+    <button class="skillBtn" data-t="dodge" aria-label="閃避翻滾"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9.5a3 3 0 1 0-3-3"/><path d="M2.5 13h13.5a3 3 0 1 1-3 3"/><path d="M4.5 18h6.5"/></svg></span><span class="lb">閃避</span></button>
+    <button class="skillBtn" data-t="block" aria-label="格擋（按住）"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.5V11c0 5-3 8.6-7 10.2C8 19.6 5 16 5 11V5.5z"/><path d="M12 6.2v11.6"/><path d="M8.6 8.6L12 6.2l3.4 2.4"/></svg></span><span class="lb">格擋</span></button>
+    <button class="skillBtn" data-t="heavy" aria-label="重擊"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v11"/><path d="M8 6.5l4-4 4 4"/><path d="M6 13.5h12"/><path d="M12 13.5V18"/><path d="M4.5 21.5l3.2-2.2M19.5 21.5l-3.2-2.2M12 22.5v-3"/></svg></span><span class="lb">重擊</span></button>
+    <button class="skillBtn" data-t="light" aria-label="普攻 輕擊連段"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5l6 6-8.8 2.2L9.5 9.5z"/><path d="M11 11L4.5 17.5"/><path d="M3.5 14.5l6 6"/><path d="M6.8 20.8l-2.3 1.7-1.7-2.3 2.3-1.7z"/></svg></span><span class="lb">普攻</span></button>
   </div>
 </div>
 <button id="touchToggle">觸控按鈕</button>
