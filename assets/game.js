@@ -376,7 +376,8 @@ function desiredClip(f){
   switch(f.state){
     case "attack": case "ult": {
       var a=f.action;
-      return {name:f.actionName,loop:false,fade:0.07,ts:a?dur(f.actionName)/a.dur:1};
+      var clip=(a&&a.clip)||f.actionName;
+      return {name:clip,loop:false,fade:0.07,ts:a?dur(clip)/a.dur:1};
     }
     case "block": return {name:"block",loop:true,fade:0.13,ts:0.85};
     case "parryPose": return {name:"parry",loop:false,fade:0.06,ts:dur("parry")/0.38};
@@ -386,7 +387,11 @@ function desiredClip(f){
       var nm=heavy?"hitHeavy":"hit";
       return {name:nm,loop:false,fade:0.05,ts:dur(nm)/Math.max(0.18,f.stunDur||0.3)};
     }
-    case "dodge": return {name:"dodge",loop:false,fade:0.07,ts:dur("dodge")/0.55};
+    case "dodge":
+      /* forward = ground roll clip; backward = procedural backflip
+         (root rotation in updateFighterVisual) over an airborne pose */
+      if(f.rollBack)return {name:"jump",loop:false,fade:0.06,ts:dur("jump")/0.55};
+      return {name:"dodge",loop:false,fade:0.07,ts:dur("dodge")/0.55};
     case "jump": return {name:"jump",loop:true,fade:0.16,ts:1};
     case "down": return {name:"down",loop:false,fade:0.06,ts:dur("down")/0.9};
     case "ko": return {name:"ko",loop:false,fade:0.08,ts:dur("ko")/2.5};
@@ -394,7 +399,8 @@ function desiredClip(f){
     case "win": return {name:"win",loop:true,fade:0.25,ts:1};
     case "walk": {
       var back=f.moving*f.facing<0;
-      return {name:back?"walkBack":"walk",loop:true,fade:0.16,ts:back?1.25:1.12};
+      var spd=(f.cfg.speed||3.55)/3.55;
+      return {name:back?"walkBack":"walk",loop:true,fade:0.16,ts:(back?1.25:1.12)*spd};
     }
     default:
       if(f.landT>0)return {name:"land",loop:false,fade:0.06,ts:dur("land")/0.32};
@@ -938,11 +944,13 @@ function noiseBurst(dur,filterFreq,vol,type,sweepTo){
   src.connect(f);f.connect(g);g.connect(sfxGain||AC.destination);src.start();
 }
 var SFX={
-  swing:function(heavy){
-    /* blade whoosh: band sweep down + airy high hiss + body tone */
-    noiseBurst(heavy?0.3:0.19,heavy?2600:3400,heavy?0.26:0.17,"bandpass",heavy?380:640);
-    noiseBurst(heavy?0.22:0.14,5200,heavy?0.1:0.07,"highpass",2400);
-    tone(heavy?220:330,heavy?0.24:0.15,"triangle",heavy?0.09:0.05,heavy?96:150);
+  swing:function(heavy,sharp){
+    /* blade whoosh: band sweep down + airy high hiss + body tone;
+       緋衣客's lighter blade whistles higher and shorter */
+    var m=sharp?1.45:1;
+    noiseBurst(heavy?0.3:0.19,(heavy?2600:3400)*m,heavy?0.26:0.17,"bandpass",(heavy?380:640)*m);
+    noiseBurst(heavy?0.22:0.14,5200*m,heavy?0.1:0.07,"highpass",2400*m);
+    tone((heavy?220:330)*m,heavy?0.24:0.15,"triangle",heavy?0.09:0.05,(heavy?96:150)*m);
   },
   hit:function(heavy){
     /* layered impact: steel bite + body thump + sub + inharmonic clang */
@@ -965,7 +973,11 @@ var SFX={
     tone(2093,0.45,"sine",0.16,3136);tone(3136,0.36,"sine",0.09,4186);
     tone(1046,0.3,"triangle",0.08,1568);noiseBurst(0.12,5200,0.08,"highpass",3000);
   },
-  dodge:function(){noiseBurst(0.2,1100,0.09,"bandpass",320);},
+  dodge:function(back){
+    /* forward roll: low ground whoosh; backflip: rising air sweep */
+    if(back){noiseBurst(0.34,520,0.11,"bandpass",2100);tone(392,0.3,"sine",0.045,784);}
+    else noiseBurst(0.2,1100,0.09,"bandpass",320);
+  },
   jump:function(){noiseBurst(0.13,700,0.05,"bandpass",300);},
   land:function(){noiseBurst(0.1,260,0.1,"lowpass");},
   ult:function(){
@@ -1161,19 +1173,44 @@ function startMusic(){
 
 /* ================= Fighter ================= */
 var ARENA_X=7.4,PLATFORM_Y=0.22;
-var ACTIONS={
-  light1:{dur:0.44,hitAt:[0.14,0.26],dmg:6,range:1.62,stun:0.30,push:2.1,qi:7,name:"蝴蝶穿花"},
-  light2:{dur:0.52,hitAt:[0.16,0.30],dmg:6,range:1.62,stun:0.30,push:2.2,qi:7,name:"回風拂柳"},
-  light3:{dur:0.72,hitAt:[0.34,0.50],dmg:10,range:1.7,stun:0.42,push:3.9,qi:10,knock:true,name:"力劈華山"},
-  heavy:{dur:0.88,hitAt:[0.26,0.44],dmg:14,range:1.78,stun:0.5,push:5.6,qi:12,knock:true,name:"旋風斬"},
-  jumpAtk:{dur:0.56,hitAt:[0.14,0.34],dmg:9,range:1.6,stun:0.36,push:3.0,qi:9,name:"飛燕投林"},
-  ult:{dur:2.1,hitAt:[0.55,1.65],dmg:4,range:2.1,stun:0.34,push:1.2,qi:0,name:"流星趕月"}
+/* ===== Per-character movesets =====
+   Same actionName keys for both fighters (light1/2/3, heavy, jumpAtk,
+   ult) so host snapshots stay compatible — the guest resolves the
+   action through the fighter's own moveset. 青衫客 =沉穩重劍流： slower,
+   heavier single hits, teal sword aura, 流星趕月 five pass-through cuts.
+   緋衣客 =靈巧連段流： faster attacks/movement, multi-tick thrusts and
+   spin, crimson 紅綾劍氣, 緋月連斬 seven quicker cuts, lower per-hit dmg.
+   ticks:[{at,dmg,knock}] = multi-hit windows resolved in resolveAttackHit. */
+var MOVES={
+  qing:{
+    light1:{dur:0.44,hitAt:[0.14,0.26],dmg:6,range:1.62,stun:0.30,push:2.1,qi:7,clip:"light1",angle:-0.5,stepIn:0.14,lunge:1.15,name:"蝴蝶穿花"},
+    light2:{dur:0.52,hitAt:[0.16,0.30],dmg:6,range:1.62,stun:0.30,push:2.2,qi:7,clip:"light2",angle:2.4,stepIn:0.12,lunge:1.15,name:"回風拂柳"},
+    light3:{dur:0.72,hitAt:[0.34,0.50],dmg:10,range:1.7,stun:0.42,push:3.9,qi:10,knock:true,clip:"light3",angle:1.35,stepIn:0.12,lunge:1.3,name:"力劈華山"},
+    heavy:{dur:0.88,hitAt:[0.26,0.44],dmg:14,range:1.78,stun:0.5,push:5.6,qi:12,knock:true,clip:"heavy",angle:-0.9,stepIn:0.1,lunge:1.2,name:"旋風斬"},
+    jumpAtk:{dur:0.56,hitAt:[0.14,0.34],dmg:9,range:1.6,stun:0.36,push:3.0,qi:9,clip:"jumpAtk",angle:1.1,stepIn:0,lunge:0,name:"飛燕投林"},
+    ult:{dur:2.1,hitAt:[0.55,1.65],dmg:4,range:2.1,stun:0.34,push:1.2,qi:0,clip:"ult",name:"流星趕月",
+      chargeAt:0.45,sheatheAt:1.62,tickDmg:4,finalDmg:9,
+      ticks:[0.58,0.80,1.02,1.24,1.46],angles:[-0.6,2.2,-1.15,1.65,-0.35]}
+  },
+  fei:{
+    light1:{dur:0.34,hitAt:[0.10,0.20],dmg:5,range:1.58,stun:0.26,push:1.7,qi:6,clip:"light2",angle:-0.9,double:true,stepIn:0.24,lunge:1.8,name:"緋燕掠影"},
+    light2:{dur:0.44,hitAt:[0.12,0.34],dmg:4,range:1.66,stun:0.28,push:1.9,qi:7,clip:"light1",angle:2.6,stepIn:0.18,lunge:1.7,
+      ticks:[{at:0.14,dmg:4},{at:0.27,dmg:4}],name:"紅綾雙刺"},
+    light3:{dur:0.60,hitAt:[0.26,0.42],dmg:9,range:1.66,stun:0.40,push:3.6,qi:10,knock:true,clip:"light3",angle:1.9,petals:true,stepIn:0.16,lunge:1.5,name:"落英繽紛"},
+    heavy:{dur:0.80,hitAt:[0.18,0.58],dmg:4,range:1.9,stun:0.36,push:3.2,qi:11,clip:"heavy",angle:0.4,spin:true,stepIn:0.14,lunge:1.0,
+      ticks:[{at:0.20,dmg:4},{at:0.34,dmg:4},{at:0.48,dmg:5,knock:true}],name:"緋月旋身"},
+    jumpAtk:{dur:0.52,hitAt:[0.16,0.40],dmg:10,range:1.62,stun:0.40,push:3.4,qi:9,clip:"jumpAtk",angle:1.5,slam:true,stepIn:0,lunge:0,name:"緋燕墜"},
+    ult:{dur:2.05,hitAt:[0.48,1.6],dmg:3,range:2.1,stun:0.30,push:1.0,qi:0,clip:"ult",name:"緋月連斬",
+      chargeAt:0.40,sheatheAt:1.64,tickDmg:3,finalDmg:8,
+      ticks:[0.50,0.66,0.82,0.98,1.14,1.30,1.48],angles:[-0.9,2.5,-1.4,1.9,-0.5,2.8,-0.2]}
+  }
 };
-/* 流星趕月 timeline (seconds): 0-.45 charge in slow motion, then five
-   pass-through strikes at these times (dash through the foe, alternating
-   sides, meteor trail + afterimage each), final strike knocks down,
-   1.62-2.1 sheathe freeze. Damage 4+4+4+4+9 = 25, as before. */
-var ULT_TICKS=[0.58,0.80,1.02,1.24,1.46];
+var ACTIONS=MOVES.qing; /* legacy alias: 青衫客 set */
+var ULT_TICKS=MOVES.qing.ult.ticks;
+function actionFor(f,name){
+  var set=MOVES[f&&f.cfg?f.cfg.charId:"qing"]||MOVES.qing;
+  return set[name]||null;
+}
 function makeFighter(cfg,x,facing){
   var modelRoot=new THREE.Group();
   modelRoot.position.set(x,PLATFORM_Y,0);
@@ -1199,11 +1236,13 @@ function makeFighter(cfg,x,facing){
   return f;
 }
 var fighters=[
-  makeFighter({name:"青衫客",model:"assets/fighter_qingshanke.glb",modelYaw:0,modelScale:1.1,
+  makeFighter({name:"青衫客",charId:"qing",model:"assets/fighter_qingshanke.glb",modelYaw:0,modelScale:1.1,
     modelY:-0.02,swordDir:[4,2.2,24],swordPos:[5.5,-4,4],
+    speed:3.55,dodgeVx:6.2,jumpVy:6.4,hitFx:0x9ff5ea,
     trimCss:"#e8c476",tassel:0x37d6c8,trail:0x54f2e2,swordRot:[0,0,0]},-3.2,1),
-  makeFighter({name:"緋衣客",model:"assets/fighter_fei.glb",modelYaw:Math.PI,modelScale:1.02,
-    trimCss:"#d8dee8",tassel:0xff7a4d,trail:0xffa04d,swordRot:[0,0,0]},3.2,-1)
+  makeFighter({name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:Math.PI,modelScale:1.02,
+    speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
+    trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]},3.2,-1)
 ];
 fighters.forEach(loadFighterModel);
 
@@ -1215,11 +1254,13 @@ function setState(f,state){
   if(state!=="attack"&&state!=="ult"){f.action=null;f.actionName="";}
 }
 function startAttack(f,actionName){
-  var a=ACTIONS[actionName];
-  f.action=a;f.actionName=actionName;f.hitDone=false;f.ultHits=0;f.slashSpawned=false;
+  var a=actionFor(f,actionName);
+  if(!a)return;
+  f.action=a;f.actionName=actionName;f.hitDone=false;f.ultHits=0;f.tickIdx=0;f.slashSpawned=false;
   setState(f,actionName==="ult"?"ult":"attack");
   f.action=a; /* setState cleared it for non-ult guard above */
-  SFX.swing(actionName==="heavy"||actionName==="ult");
+  SFX.swing(actionName==="heavy"||actionName==="ult",f.cfg.charId==="fei");
+  if(a.slam)f.vy=Math.min(f.vy,-7.2); /* 緋燕墜: dive straight down */
   if(actionName==="ult"){
     /* 蓄勢: step back, held breath, slow motion, camera pushes in
        (cine bars follow the ult state in the frame loop) */
@@ -1227,7 +1268,7 @@ function startAttack(f,actionName){
     f.qi=0;f.ultFxStage=-1;f.ultRing2=false;f.ultLastX=f.x;
     f.ultSide=(f.x-foe.x)!==0?Math.sign(f.x-foe.x):f.facing;
     f.vx=-f.facing*1.1;
-    SFX.ultCharge();SFX.ult();showMoveName("流星趕月");
+    SFX.ultCharge();SFX.ult();showMoveName(a.name);
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
     spawnGroundRing(f.x,f.cfg.trail,true);
     spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
@@ -1258,7 +1299,9 @@ function tryAction(f,act){
   }
   if(!canAct(f))return;
   if(act==="light"){
-    f.x+=f.facing*0.14; /* step-in */ spawnDust(f.x,PLATFORM_Y+0.04,3,0.5,0.5);
+    var li=actionFor(f,"light1");
+    f.x+=f.facing*(li?li.stepIn:0.14); /* step-in (緋衣客 lunges further) */
+    spawnDust(f.x,PLATFORM_Y+0.04,3,0.5,0.5);
     startAttack(f,"light1");
   }else if(act==="heavy"){
     startAttack(f,"heavy");
@@ -1266,12 +1309,15 @@ function tryAction(f,act){
     if(f.qi>=100)startAttack(f,"ult");
     else showMoveName("氣未滿");
   }else if(act==="jump"){
-    if(!isAirborne(f)){f.vy=6.4;setState(f,"jump");SFX.jump();}
+    if(!isAirborne(f)){f.vy=f.cfg.jumpVy||6.4;setState(f,"jump");SFX.jump();}
   }else if(act==="dodge"){
     if(!isAirborne(f)){
+      /* direction decides the animation: toward the foe / move input =
+         forward ground roll, away = backflip retreat. No input = back. */
       var dir=f.input.move!==0?Math.sign(f.input.move):-f.facing;
-      f.vx=dir*6.2;f.invuln=Math.max(f.invuln,0.38);
-      setState(f,"dodge");f.dodgeDir=dir;SFX.dodge();
+      f.vx=dir*(f.cfg.dodgeVx||6.2);f.invuln=Math.max(f.invuln,0.38);
+      setState(f,"dodge");f.dodgeDir=dir;f.rollBack=dir*f.facing<0;
+      SFX.dodge(f.rollBack);
     }
   }
 }
@@ -1320,7 +1366,7 @@ function applyHit(attacker,defender,a,isUltTick){
   defender.flash=1;
   defender.recoil=Math.max(defender.recoil,clamp(dmg/9,0.55,1.6));
   SFX.hit(a.dmg>=10);
-  burst(hitX,hitY,0.25,attacker===fighters[0]?0x9ff5ea:0xffc49a,a.dmg>=10?112:64,5.2,4.0);
+  burst(hitX,hitY,0.25,attacker.cfg.hitFx||0xffe9b0,a.dmg>=10?112:64,5.2,4.0);
   spawnHitFlash(hitX,hitY,a.dmg>=10?0xffd76a:0xfff3c4,a.dmg>=10?2.3:1.55);
   burst(hitX,hitY,0.25,0xffe9b0,a.dmg>=10?48:26,3.2,2.7);
   if(a.dmg>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);
@@ -1337,7 +1383,7 @@ function applyHit(attacker,defender,a,isUltTick){
   comboState.timer=1.1;
   updateComboUI(attacker);
   if(defender.hp<=0){checkKO(attacker,defender);return "ko";}
-  var knock=a.knock||(isUltTick&&attacker.ultHits>=5);
+  var knock=a.knock||(isUltTick&&attacker.action&&attacker.ultHits>=attacker.action.ticks.length);
   if(knock&&!isAirborne(defender)){
     setState(defender,"down");defender.vx=attacker.facing*a.push*0.9;
   }else{
@@ -1356,12 +1402,12 @@ function checkKO(attacker,defender){
 function resolveAttackHit(f,foe){
   var a=f.action;if(!a)return;
   if(f.state==="ult"){
-    if(f.t<0.45){ /* charge: settle the back-step, hold position */
+    if(f.t<(a.chargeAt||0.45)){ /* charge: settle the back-step, hold position */
       f.vx=lerp(f.vx,0,1-Math.exp(-7*lastDt));
       return;
     }
-    if(f.ultHits<5){
-      var tick=ULT_TICKS[f.ultHits];
+    if(f.ultHits<a.ticks.length){
+      var tick=a.ticks[f.ultHits];
       /* arrive on alternating sides of the foe: through, back, through... */
       var side=(f.ultHits%2===0)?-f.ultSide:f.ultSide;
       var targetX=clamp(foe.x+side*0.95,-ARENA_X,ARENA_X);
@@ -1377,11 +1423,11 @@ function resolveAttackHit(f,foe){
         f.facing=foe.x>f.x?1:-1; /* turn back to the foe on arrival */
       if(f.t>=tick){
         f.ultHits++;
-        var final=f.ultHits>=5;
+        var final=f.ultHits>=a.ticks.length;
         if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&foe.invuln<=0&&
            foe.state!=="down"&&foe.state!=="ko"){
-          var tickAction={dmg:final?9:4,stun:final?0.5:0.34,
-            push:final?5.4:1.1,qi:0,knock:final,name:a.name};
+          var tickAction={dmg:final?(a.finalDmg||9):(a.tickDmg||4),stun:final?0.5:a.stun,
+            push:final?5.4:a.push,qi:0,knock:final,name:a.name};
           var res=applyHit(f,foe,tickAction,final);
           if(final&&res==="hit"){
             game.hitstop=Math.max(game.hitstop,0.13);
@@ -1395,6 +1441,21 @@ function resolveAttackHit(f,foe){
     }else{
       f.vx=lerp(f.vx,0,1-Math.exp(-8*lastDt)); /* sheathe freeze */
       if(Math.abs(foe.x-f.x)>0.05)f.facing=foe.x>f.x?1:-1;
+    }
+    return;
+  }
+  if(a.ticks&&a.ticks.length&&typeof a.ticks[0]==="object"){
+    /* multi-hit move （紅綾雙刺 / 緋月旋身）: each tick checks range anew */
+    f.tickIdx=f.tickIdx||0;
+    while(f.tickIdx<a.ticks.length&&f.t>=a.ticks[f.tickIdx].at){
+      var tk=a.ticks[f.tickIdx++];
+      var tdx=(foe.x-f.x)*f.facing;
+      if(tdx>-0.3&&tdx<a.range&&Math.abs(foe.y-f.y)<1.35&&foe.invuln<=0&&
+         foe.state!=="down"&&foe.state!=="getup"&&foe.state!=="ko"){
+        applyHit(f,foe,{dmg:tk.dmg,stun:a.stun,push:a.push,qi:a.qi,
+          knock:!!tk.knock,name:a.name},false);
+        if(f.state!=="attack")return; /* parried mid-move */
+      }else SFX.swing(false,f.cfg.charId==="fei");
     }
     return;
   }
@@ -1429,9 +1490,9 @@ function updateAI(f,foe,dt){
   if(ai.thinkT>0)return;
   ai.thinkT=rand(0.13,0.26);
   if(!canAct(f)&&f.state!=="attack"){ai.move=0;return;}
-  /* combo continuation */
+  /* combo continuation （緋衣客連段流：幾乎必接） */
   if(f.state==="attack"){
-    if(Math.random()<0.78)f.input.pressed.light=true;
+    if(Math.random()<(f.cfg.charId==="fei"?0.85:0.78))f.input.pressed.light=true;
     return;
   }
   ai.block=false;
@@ -1454,8 +1515,8 @@ function updateAI(f,foe,dt){
   }else{
     var r4=Math.random();
     ai.move=0;
-    if(r4<0.58)f.input.pressed.light=true;
-    else if(r4<0.72)f.input.pressed.heavy=true;
+    if(r4<(f.cfg.charId==="fei"?0.62:0.58))f.input.pressed.light=true;
+    else if(r4<0.80)f.input.pressed.heavy=true;
     else if(r4<0.82){ai.block=true;ai.plan="block";ai.planT=rand(0.3,0.6);}
     else if(r4<0.9){f.input.pressed.dodge=true;}
     else ai.move=-dirTo;
@@ -1562,6 +1623,7 @@ function startRound(){
 function startMatch(mode){
   ensureAudio();
   game.mode=mode;game.round=1;
+  game.matchDeaths=[0,0];game.boardRecorded=false;
   if(mode==="net-host")setFighterNames(net.myNick||"青衫客",net.peerNick||"緋衣客");
   else if(mode==="net-guest")setFighterNames(net.peerNick||"青衫客",net.myNick||"緋衣客");
   else setFighterNames(currentNick("青衫客"),"緋衣客"); /* single player: your nickname is P1 */
@@ -1588,6 +1650,8 @@ function endRound(winner,reason){
   if(game.phase!=="fight")return;
   game.phase="roundEnd";game.phaseT=0;game.winner=winner;
   if(winner)winner.wins++;
+  if(reason==="KO"&&winner&&game.matchDeaths)
+    game.matchDeaths[1-fighters.indexOf(winner)]++;
   if(reason==="KO"){
     showBanner("K.O.",winner?winner.name+" 拿下此回合":"",2100);
     SFX.ko();
@@ -1603,6 +1667,7 @@ function endRound(winner,reason){
 function finishRoundEnd(){
   if(game.winner&&game.winner.wins>=2){
     game.phase="matchEnd";game.phaseT=0;
+    recordMatchResult(fighters.indexOf(game.winner));
     if(game.winner.state!=="ko")setState(game.winner,"win");
     $("endTitle").textContent=game.winner.name+" 勝";
     $("endTitle").style.color=game.winner===fighters[0]?"#37d6c8":"#ff7a4d";
@@ -1614,6 +1679,165 @@ function finishRoundEnd(){
   }
 }
 
+
+
+/* ================= 生死榜 leaderboard =================
+   Records every finished match: player nickname, character
+   （青衫客/緋衣客）, wins / losses / deaths (KO rounds lost) and win rate,
+   plus per-character totals. Stored on this device (same storage chain
+   as nickname/room: localStorage -> sessionStorage -> memory) and shown
+   in the menu 生死榜 panel.
+
+   Remote JSON interface (reserved for a global board): on opening the
+   panel we GET leaderboard.json (then assets/leaderboard.json) and merge
+   any entries found, tagged 全域； after each match we also attempt a
+   POST report to leaderboard.json. NOTE: GitHub Pages (and any static
+   host) CANNOT write that file — the POST will fail and is swallowed
+   silently, leaving the local board as the source of truth. A true
+   cross-player global ranking needs a small backend endpoint (e.g. a
+   Cloudflare Worker / Supabase table) that accepts the POST and serves
+   the merged JSON; point BOARD_REPORT_URL at it when one exists. */
+var BOARD_KEY="shuangjian.board.v1";
+var BOARD_GET_URLS=["leaderboard.json","assets/leaderboard.json"];
+var BOARD_REPORT_URL="leaderboard.json";
+var boardRemote=null; /* merged remote payload, if the GET succeeded */
+function emptyBoard(){
+  return {version:1,updated:null,
+    chars:{qing:{wins:0,losses:0,deaths:0},fei:{wins:0,losses:0,deaths:0}},
+    players:{}};
+}
+function loadBoard(){
+  try{
+    var raw=getRoomBackend().store.getItem(BOARD_KEY);
+    if(!raw)return emptyBoard();
+    var b=JSON.parse(raw);
+    if(!b||typeof b!=="object")return emptyBoard();
+    var e=emptyBoard();
+    if(b.chars)for(var k in e.chars)if(b.chars[k])
+      e.chars[k]={wins:+b.chars[k].wins||0,losses:+b.chars[k].losses||0,deaths:+b.chars[k].deaths||0};
+    if(b.players&&typeof b.players==="object")e.players=b.players;
+    e.updated=b.updated||null;
+    return e;
+  }catch(err){return emptyBoard();}
+}
+function saveBoard(b){
+  try{getRoomBackend().store.setItem(BOARD_KEY,JSON.stringify(b));}catch(err){}
+}
+function boardWinRate(w,l){return (w+l)>0?Math.round(w/(w+l)*100):0;}
+function recordMatchResult(winnerIdx){
+  if(game.boardRecorded||winnerIdx<0)return;
+  game.boardRecorded=true;
+  var b=loadBoard();
+  var entries=[];
+  for(var i=0;i<2;i++){
+    var f=fighters[i],charId=f.cfg.charId;
+    var nick=f.name;
+    if(game.mode==="ai"&&i===1)nick="緋衣客・AI";
+    var won=i===winnerIdx;
+    var deaths=(game.matchDeaths&&game.matchDeaths[i])||0;
+    var key=nick+"|"+charId;
+    var pl=b.players[key]||{nick:nick,char:charId,wins:0,losses:0,deaths:0,matches:0};
+    pl.nick=nick;pl.char=charId;pl.matches=(+pl.matches||0)+1;
+    if(won)pl.wins=(+pl.wins||0)+1;else pl.losses=(+pl.losses||0)+1;
+    pl.deaths=(+pl.deaths||0)+deaths;
+    pl.updated=new Date().toISOString();
+    b.players[key]=pl;
+    var ch=b.chars[charId];
+    if(won)ch.wins++;else ch.losses++;
+    ch.deaths+=deaths;
+    entries.push({nick:nick,char:charId,won:won,deaths:deaths});
+  }
+  b.updated=new Date().toISOString();
+  saveBoard(b);
+  renderBoard();
+  reportBoardRemote(entries);
+}
+function reportBoardRemote(entries){
+  /* Best-effort report; static hosting rejects the write (405) and we
+     stay silent — local board above already recorded the match. */
+  try{
+    if(!window.fetch)return;
+    fetch(BOARD_REPORT_URL,{method:"POST",keepalive:true,
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({type:"matchResult",mode:game.mode,
+        at:new Date().toISOString(),entries:entries})})
+      .then(function(){},function(){});
+  }catch(err){}
+}
+function fetchRemoteBoard(){
+  if(!window.fetch)return;
+  var tryUrl=function(idx){
+    if(idx>=BOARD_GET_URLS.length)return;
+    fetch(BOARD_GET_URLS[idx],{cache:"no-store"}).then(function(r){
+      if(!r.ok)throw new Error("http "+r.status);
+      return r.json();
+    }).then(function(data){
+      if(data&&(data.players||data.chars)){boardRemote=data;renderBoard();}
+    }).catch(function(){tryUrl(idx+1);});
+  };
+  tryUrl(0);
+}
+function boardRows(){
+  /* merge local + remote (remote entries tagged 全域， local 本機） */
+  var rows=[],seen={};
+  var push=function(pl,src){
+    if(!pl||!pl.nick)return;
+    var charId=pl.char==="fei"?"fei":"qing";
+    var key=pl.nick+"|"+charId+"|"+src;
+    if(seen[key])return;seen[key]=1;
+    rows.push({nick:String(pl.nick),char:charId,src:src,
+      wins:+pl.wins||0,losses:+pl.losses||0,deaths:+pl.deaths||0});
+  };
+  var local=loadBoard();
+  for(var k in local.players)push(local.players[k],"本機");
+  if(boardRemote&&boardRemote.players){
+    var rp=boardRemote.players;
+    if(Array.isArray(rp))rp.forEach(function(pl){push(pl,"全域");});
+    else for(var rk in rp)push(rp[rk],"全域");
+  }
+  rows.sort(function(a,b2){
+    return b2.wins-a.wins||
+      boardWinRate(b2.wins,b2.losses)-boardWinRate(a.wins,a.losses)||
+      a.deaths-b2.deaths;
+  });
+  return {rows:rows,local:local};
+}
+function renderBoard(){
+  var charsEl=$("boardChars"),bodyEl=$("boardBody");
+  if(!charsEl||!bodyEl)return;
+  var data=boardRows(),local=data.local;
+  var charCard=function(charId,label,cls){
+    var c=local.chars[charId];
+    var rc=boardRemote&&boardRemote.chars?boardRemote.chars[charId]:null;
+    var extra=rc&&(rc.wins||rc.losses||rc.deaths)?
+      "<br>全域 "+(+rc.wins||0)+"勝 "+(+rc.losses||0)+"敗・死亡 "+(+rc.deaths||0):"";
+    return '<div class="boardChar '+cls+'"><b>'+label+'</b><span>'+
+      c.wins+" 勝 "+c.losses+" 敗・勝率 "+boardWinRate(c.wins,c.losses)+"%<br>死亡 "+c.deaths+" 次"+extra+
+      "</span></div>";
+  };
+  charsEl.innerHTML=charCard("qing","青衫客","qing")+charCard("fei","緋衣客","fei");
+  if(!data.rows.length){
+    bodyEl.innerHTML='<div class="boardEmpty">尚無戰績——打完一場（先贏兩回合）就會登上生死榜。</div>';
+    return;
+  }
+  var html='<table class="boardTable"><thead><tr><th>排名</th><th>暱稱</th><th>角色</th>'+
+    "<th>勝</th><th>敗</th><th>死亡</th><th>勝率</th><th>來源</th></tr></thead><tbody>";
+  data.rows.slice(0,20).forEach(function(r,i){
+    html+="<tr><td>"+(i+1)+'</td><td class="nick">'+escHtml(r.nick)+"</td>"+
+      '<td class="'+(r.char==="fei"?"cFei":"cQing")+'">'+(r.char==="fei"?"緋衣客":"青衫客")+"</td>"+
+      "<td>"+r.wins+"</td><td>"+r.losses+"</td><td>"+r.deaths+"</td>"+
+      "<td>"+boardWinRate(r.wins,r.losses)+'%</td><td class="src">'+r.src+"</td></tr>";
+  });
+  bodyEl.innerHTML=html+"</tbody></table>";
+}
+function toggleBoard(open){
+  var panel=$("boardPanel");
+  if(!panel)return;
+  var willOpen=open==null?!panel.classList.contains("open"):open;
+  panel.classList.toggle("open",willOpen);
+  if(willOpen){renderBoard();fetchRemoteBoard();
+    if(panel.scrollIntoView)panel.scrollIntoView({block:"nearest",behavior:"smooth"});}
+}
 
 /* ================= Online versus (WebRTC P2P via PeerJS) =================
    Host-authoritative: host simulates both fighters, streams snapshots
@@ -2753,25 +2977,29 @@ function guestPredict(act){
   if(game.phase!=="fight")return;
   var now=performance.now();
   if(act==="light"&&f.y>0.02&&f.state==="jump"){
-    f.action=ACTIONS.jumpAtk;f.actionName="jumpAtk";f.state="attack";f.t=0;f.slashSpawned=false;
-    f.stateSeq++;net.pred={until:now+320};SFX.swing(false);return;
+    f.action=actionFor(f,"jumpAtk");f.actionName="jumpAtk";f.state="attack";f.t=0;f.slashSpawned=false;f.tickIdx=0;
+    if(f.action&&f.action.slam)f.vy=Math.min(f.vy,-7.2);
+    f.stateSeq++;net.pred={until:now+320};SFX.swing(false,true);return;
   }
   if(f.state!=="idle"&&f.state!=="walk"&&f.state!=="block")return;
   if(act==="light"||act==="heavy"){
     var name=act==="light"?"light1":"heavy";
-    f.action=ACTIONS[name];f.actionName=name;f.state="attack";f.t=0;f.slashSpawned=false;
-    f.stateSeq++;net.pred={until:now+320};SFX.swing(act==="heavy");
-    if(act==="heavy")showMoveName(ACTIONS.heavy.name);
+    f.action=actionFor(f,name);f.actionName=name;f.state="attack";f.t=0;f.slashSpawned=false;f.tickIdx=0;
+    f.stateSeq++;net.pred={until:now+320};SFX.swing(act==="heavy",true);
+    if(act==="heavy"&&f.action)showMoveName(f.action.name);
   }else if(act==="ult"&&f.qi>=100){
-    f.action=ACTIONS.ult;f.actionName="ult";f.state="ult";f.t=0;f.slashSpawned=false;
+    f.action=actionFor(f,"ult");f.actionName="ult";f.state="ult";f.t=0;f.slashSpawned=false;f.tickIdx=0;
     f.ultFxStage=-1;f.ultRing2=false;f.ultLastX=f.x;
-    f.stateSeq++;net.pred={until:now+420};SFX.ultCharge();SFX.ult();showMoveName("流星趕月");
+    f.stateSeq++;net.pred={until:now+420};SFX.ultCharge();SFX.ult();
+    showMoveName(f.action?f.action.name:"緋月連斬");
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
   }else if(act==="jump"&&f.y<=0.02){
     f.state="jump";f.t=0;f.action=null;f.actionName="";f.stateSeq++;net.pred={until:now+320};SFX.jump();
   }else if(act==="dodge"&&f.y<=0.02){
-    f.state="dodge";f.t=0;f.action=null;f.actionName="";f.dodgeDir=net.lastLocalMove!==0?Math.sign(net.lastLocalMove):-f.facing;
-    f.stateSeq++;net.pred={until:now+380};SFX.dodge();
+    f.state="dodge";f.t=0;f.action=null;f.actionName="";
+    f.dodgeDir=net.lastLocalMove!==0?Math.sign(net.lastLocalMove):-f.facing;
+    f.rollBack=f.dodgeDir*f.facing<0;
+    f.stateSeq++;net.pred={until:now+380};SFX.dodge(f.rollBack);
   }
 }
 function applyGuestSnapshot(dt){
@@ -2798,12 +3026,14 @@ function applyGuestSnapshot(dt){
     }else if(d.phase==="roundEnd"){
       var w=d.winner>=0?fighters[d.winner]:null;
       var ko=d.fighters.some(function(x){return x.hp<=0;});
+      if(ko&&d.winner>=0&&game.matchDeaths)game.matchDeaths[1-d.winner]++;
       if(ko){showBanner("K.O.",w?w.name+" 拿下此回合":"",2100);SFX.ko();
         if(!reducedMotion)game.slowmo=Math.max(game.slowmo,1.15);}
       else if(!w)showBanner("平手","此回合重賽",1900);
       else showBanner("時間到",w.name+" 血量占優",1900);
     }else if(d.phase==="matchEnd"){
       var mw=d.winner>=0?fighters[d.winner]:null;
+      if(d.winner>=0)recordMatchResult(d.winner);
       if(mw){
         $("endTitle").textContent=mw.name+" 勝";
         $("endTitle").style.color=mw===fighters[0]?"#37d6c8":"#ff7a4d";
@@ -2824,7 +3054,7 @@ function applyGuestSnapshot(dt){
     var ix=lerp(a.x,b.x,alpha),iy=lerp(a.y,b.y,alpha);
     /* own-fighter movement prediction + reconciliation */
     if(fi===1&&(cur.state==="idle"||cur.state==="walk"||cur.state==="block")&&cur.y<=0.02&&d.phase==="fight"){
-      net.predX=clamp(net.predX+net.lastLocalMove*3.55*dt,-ARENA_X,ARENA_X);
+      net.predX=clamp(net.predX+net.lastLocalMove*(fighters[1].cfg.speed||3.95)*dt,-ARENA_X,ARENA_X);
       var err=ix-net.predX;
       if(Math.abs(err)>1.3)net.predX=ix;else net.predX+=err*Math.min(1,dt*7);
       f.x=net.predX;
@@ -2834,6 +3064,7 @@ function applyGuestSnapshot(dt){
     f.y=iy;f.vx=cur.vx;f.vy=cur.vy;f.facing=cur.facing;
     f.hp=cur.hp;f.qi=cur.qi;f.wins=cur.wins;f.moving=cur.moving;
     f.dodgeDir=cur.dodgeDir;f.stunDur=cur.stunDur;f.invuln=cur.invuln?0.2:0;
+    if(cur.state==="dodge")f.rollBack=(cur.dodgeDir||0)*cur.facing<0;
     if(cur.state==="walk")f.walkPhase+=dt*10.5;
     /* hp-drop effects */
     var drop=net.prevHp[fi]-cur.hp;
@@ -2845,7 +3076,7 @@ function applyGuestSnapshot(dt){
       }else{
         f.flash=1;f.recoil=Math.max(f.recoil,clamp(drop/9,0.55,1.6));
         SFX.hit(drop>=10);
-        burst(hitX,hitY,0.25,fi===1?0x9ff5ea:0xffc49a,drop>=10?112:64,5.2,4.0);
+        burst(hitX,hitY,0.25,fighters[1-fi].cfg.hitFx||0xffe9b0,drop>=10?112:64,5.2,4.0);
         spawnHitFlash(hitX,hitY,drop>=10?0xffd76a:0xfff3c4,drop>=10?2.3:1.55);
         burst(hitX,hitY,0.25,0xffe9b0,drop>=10?40:22,3.0,2.5);
         if(drop>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);
@@ -2875,9 +3106,10 @@ function applyGuestSnapshot(dt){
     }
     if((cur.state==="attack"||cur.state==="ult")&&cur.actionName!==net.prevAction[fi]){
       if(fi===0){ /* opponent swing; own was predicted locally */
-        SFX.swing(cur.actionName==="heavy"||cur.actionName==="ult");
-        if(cur.actionName==="light3"||cur.actionName==="heavy")showMoveName(ACTIONS[cur.actionName].name);
-        if(cur.actionName==="ult"){showMoveName("流星趕月");screenFlash(0.35);
+        SFX.swing(cur.actionName==="heavy"||cur.actionName==="ult",f.cfg.charId==="fei");
+        var oa=actionFor(f,cur.actionName);
+        if(oa&&(cur.actionName==="light3"||cur.actionName==="heavy"))showMoveName(oa.name);
+        if(cur.actionName==="ult"&&oa){showMoveName(oa.name);screenFlash(0.35);
           spawnGroundRing(f.x,f.cfg.trail,true);}
       }
       f.slashSpawned=false;
@@ -2893,7 +3125,7 @@ function applyGuestSnapshot(dt){
       f.state="block";f.actionName="";f.action=null;
     }else{
       if(fi===1)net.pred=null;
-      f.action=cur.actionName?(ACTIONS[cur.actionName]||null):null;
+      f.action=cur.actionName?actionFor(f,cur.actionName):null;
       f.state=((cur.state==="attack"||cur.state==="ult")&&!f.action)?"idle":cur.state;
       f.actionName=f.action?cur.actionName:"";
       f.t=cur.t+Math.min(0.12,(now-latest.recv)/1000);
@@ -3060,6 +3292,16 @@ $("btnRematch").addEventListener("click",function(){
     }
   }else startMatch("ai");
 });
+$("btnBoard").addEventListener("click",function(){ensureAudio();toggleBoard();});
+$("btnBoardEnd").addEventListener("click",function(){
+  leaveNet();
+  $("endScreen").classList.add("hidden");$("menu").classList.remove("hidden");
+  game.phase="menu";game.mode="menu";
+  resetFighter(fighters[0],-3.2,1);resetFighter(fighters[1],3.2,-1);
+  fighters[0].wins=0;fighters[1].wins=0;updateHUD();
+  toggleBoard(true);
+  maybeRestoreHostRoom();
+});
 $("btnMenu").addEventListener("click",function(){
   leaveNet();
   $("endScreen").classList.add("hidden");$("menu").classList.remove("hidden");
@@ -3151,31 +3393,35 @@ function updateFighterVisual(f,foe,dt,time){
   }else if(f.currentAction){
     f.currentAction.timeScale=d.ts;
   }
-  if(f.state==="ult"){
-    /* stage 0 = charge, 1-5 = pass-through strikes, 6 = sheathe freeze */
-    var stage=f.t>1.62?6:0;
-    if(stage===0)for(var ui=0;ui<5;ui++)if(f.t>=ULT_TICKS[ui])stage=ui+1;
+  if(f.state==="ult"&&f.action){
+    /* stage 0 = charge, 1..N = pass-through strikes （青衫客5/緋衣客7),
+       N+1 = sheathe freeze */
+    var ua=f.action,nTicks=ua.ticks.length;
+    var stage=f.t>(ua.sheatheAt||1.62)?nTicks+1:0;
+    if(stage===0)for(var ui=0;ui<nTicks;ui++)if(f.t>=ua.ticks[ui])stage=ui+1;
     if(stage!==f.ultFxStage){
       f.ultFxStage=stage;
       if(stage===0){
         playClip(f,"ult",{loop:false,fade:0.08,restart:true,timeScale:0.5,startTime:0});
-      }else if(stage<=5){
+      }else if(stage<=nTicks){
+        var isFinal=stage>=nTicks;
         /* fresh swing per strike, faster than the raw clip */
         playClip(f,"ult",{loop:false,fade:0.03,restart:true,
-          timeScale:stage<5?2.8:1.7,startTime:0.42});
+          timeScale:isFinal?1.7:2.8,startTime:0.42});
         var fromX=Math.abs(f.ultLastX-f.x)>1.2?f.ultLastX:
           foe.x-Math.sign((f.x-foe.x)||f.facing)*2.1;
         spawnMeteor(fromX,PLATFORM_Y+f.y+1.28,f.x,PLATFORM_Y+f.y+1.28,
-          f.cfg.trail,stage>=5);
+          f.cfg.trail,isFinal);
         spawnGhost(f);
-        var slashAngles=[-0.6,2.2,-1.15,1.65,-0.35];
-        spawnSlash(f,f.cfg.trail,stage>=5,slashAngles[stage-1]);
+        spawnSlash(f,f.cfg.trail,isFinal,ua.angles[(stage-1)%ua.angles.length]);
+        if(f.cfg.charId==="fei") /* 緋月連斬: crossed second red arc */
+          spawnSlash(f,0xff8fa3,false,ua.angles[(stage-1)%ua.angles.length]+2.4);
         f.dodgeDir=f.facing;
         if(!reducedMotion)spawnSpeedLines(f);
         SFX.ultSlash(stage);
-        game.shake=Math.max(game.shake,reducedMotion?0:(stage>=5?0.3:0.09));
-        bloomPulse=Math.max(bloomPulse,stage>=5?0.9:0.4);
-        if(stage>=5){ /* closing strike: shockwave + leaves + flash */
+        game.shake=Math.max(game.shake,reducedMotion?0:(isFinal?0.3:0.09));
+        bloomPulse=Math.max(bloomPulse,isFinal?0.9:0.4);
+        if(isFinal){ /* closing strike: shockwave + leaves + flash */
           var fx=(f.x+foe.x)/2,fy=PLATFORM_Y+foe.y+1.2;
           spawnRing(fx,fy,0.34,0xffe9b0);
           spawnRing(fx,fy,0.4,0xffffff);
@@ -3194,7 +3440,7 @@ function updateFighterVisual(f,foe,dt,time){
       }
     }
     if(f.currentAction)
-      f.currentAction.timeScale=stage===0?0.5:(stage<=5?(stage<5?2.8:1.7):0.7);
+      f.currentAction.timeScale=stage===0?0.5:(stage<=nTicks?(stage<nTicks?2.8:1.7):0.7);
     f.ultLastX=f.x;
   }else if(f.ultFxStage!==-1){
     f.ultFxStage=-1;
@@ -3207,19 +3453,24 @@ function updateFighterVisual(f,foe,dt,time){
   }
   if(f.state==="dodge"){
     if(f.prevVisualState!=="dodge"){
-      /* roll start: dust burst, ground ring, speed lines, FOV push */
-      spawnDust(f.x,PLATFORM_Y+0.06,7,1.5,1.0,0.32);
+      /* roll start: forward = dust burst at feet; backflip = ring + lift */
+      spawnDust(f.x,PLATFORM_Y+0.06,f.rollBack?4:7,1.5,1.0,0.32);
       spawnGroundRing(f.x,f.cfg.trail,false);
       if(!reducedMotion){spawnSpeedLines(f);fovPunch=Math.max(fovPunch,1.7);}
       spawnGhost(f);f.streakT=0;
     }
     f.streakT-=dt;
     if(f.streakT<=0){f.streakT=0.042;spawnGhost(f);
-      spawnDust(f.x-(f.dodgeDir||0)*0.25,PLATFORM_Y+0.05,3,0.9,0.75,0.3);}
+      if(!f.rollBack)spawnDust(f.x-(f.dodgeDir||0)*0.25,PLATFORM_Y+0.05,3,0.9,0.75,0.3);}
+  }
+  if(f.prevVisualState==="dodge"&&f.state!=="dodge"&&f.rollBack){
+    /* backflip landing */
+    spawnDust(f.x,PLATFORM_Y+0.05,6,1.1,0.8);
+    spawnGroundRing(f.x,f.cfg.trail,false);
   }
   updateGhosts(f,dt);
-  if(f.state==="ult"){
-    if(f.t<0.45){ /* charge: motes spiral in, second ground ring at the peak */
+  if(f.state==="ult"&&f.action){
+    if(f.t<(f.action.chargeAt||0.45)){ /* charge: motes spiral in, second ground ring at the peak */
       f.chargeT-=dt;
       if(f.chargeT<=0){f.chargeT=0.024;
         var ang=Math.random()*Math.PI*2;
@@ -3229,16 +3480,28 @@ function updateFighterVisual(f,foe,dt,time){
       if(f.t>=0.3&&!f.ultRing2){f.ultRing2=true;
         spawnGroundRing(f.x,0xffe9b0,true);
         spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,0xffe9b0);}
-    }else if(f.t<1.62){ /* strikes: streaks + afterimages between cuts */
+    }else if(f.t<(f.action.sheatheAt||1.62)){ /* strikes: streaks + afterimages between cuts */
       f.streakT-=dt;
       if(f.streakT<=0){f.streakT=0.032;spawnStreak(f,f.cfg.trail);}
     }
   }
-  /* slash arc at strike moment */
+  /* slash arc at strike moment (per-move angle; 緋衣客 double/petal/spin) */
   if(f.state==="attack"&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
     f.slashSpawned=true;
-    var angMap={light1:-0.5,light2:2.4,light3:1.35,heavy:-0.9,jumpAtk:1.1,ult:-0.5};
-    spawnSlash(f,f.cfg.trail,f.action.dmg>=10,angMap[f.actionName]||-0.5);
+    var ma=f.action;
+    spawnSlash(f,f.cfg.trail,ma.dmg>=10||!!ma.knock,ma.angle==null?-0.5:ma.angle);
+    if(ma.double)spawnSlash(f,0xff8fa3,false,ma.angle+2.6);
+    if(ma.petals)burstLeaves(foe.x,PLATFORM_Y+0.9,f.facing);
+    if(ma.spin){spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
+      spawnGroundRing(f.x,f.cfg.trail,false);}
+  }
+  /* 緋月旋身 extra tick arcs */
+  if(f.state==="attack"&&f.action&&f.action.spin){
+    f.spinFxT=(f.spinFxT||0)-dt;
+    if(f.spinFxT<=0&&f.t>=f.action.hitAt[0]&&f.t<=f.action.hitAt[1]){
+      f.spinFxT=0.14;
+      spawnSlash(f,f.cfg.trail,false,f.t*22);
+    }
   }
   /* swing afterimages: ghost silhouettes through the strike window */
   if((f.state==="attack"||f.state==="ult")&&f.action&&
@@ -3249,11 +3512,29 @@ function updateFighterVisual(f,foe,dt,time){
   /* root transform */
   f.modelRoot.position.set(f.x,PLATFORM_Y+f.y,0);
   var targetRotY=f.facing*Math.PI/2+f.cfg.modelYaw;
-  var cur=f.modelRoot.rotation.y;
-  var diff=((targetRotY-cur+Math.PI*3)%(Math.PI*2))-Math.PI;
-  f.modelRoot.rotation.y=cur+diff*(1-Math.exp(-16*dt));
-  /* graded lean-back recoil around screen-plane axis */
-  if(f.recoil>0.003){
+  /* 緋月旋身: whole-body spin through the heavy ticks */
+  if(f.state==="attack"&&f.action&&f.action.spin){
+    var su=clamp((f.t-f.action.hitAt[0]+0.08)/0.52,0,1);
+    targetRotY+=f.facing*su*Math.PI*4;
+    f.modelRoot.rotation.y=targetRotY;
+  }else{
+    var cur=f.modelRoot.rotation.y;
+    var diff=((targetRotY-cur+Math.PI*3)%(Math.PI*2))-Math.PI;
+    f.modelRoot.rotation.y=cur+diff*(1-Math.exp(-16*dt));
+  }
+  if(f.state==="dodge"&&f.rollBack){
+    /* 後空翻: full backward somersault around body centre (pivot h),
+       with a small airborne arc — clearly distinct from the forward
+       ground roll, which keeps the roll clip and stays low. */
+    var ru=clamp(f.t/0.55,0,1);
+    var ease=ru<0.5?2*ru*ru:1-Math.pow(-2*ru+2,2)/2;
+    var theta=-(f.dodgeDir||-f.facing)*Math.PI*2*ease;
+    var piv=0.92;
+    f.modelRoot.rotation.z=theta;
+    f.modelRoot.position.x=f.x+piv*Math.sin(theta);
+    f.modelRoot.position.y=PLATFORM_Y+f.y+piv*(1-Math.cos(theta))+Math.sin(ru*Math.PI)*0.34;
+  }else if(f.recoil>0.003){
+    /* graded lean-back recoil around screen-plane axis */
     f.modelRoot.rotation.z=-f.facing*f.recoil*0.13;
     f.recoil*=Math.exp(-7.5*dt);
   }else f.modelRoot.rotation.z=0;
@@ -3342,7 +3623,7 @@ function updateFighter(f,foe,dt,time){
     case "idle": case "walk": {
       var mv=(game.phase==="fight")?f.input.move:0;
       f.moving=mv;
-      var targetVx=mv*3.55;
+      var targetVx=mv*(f.cfg.speed||3.55);
       f.vx=lerp(f.vx,targetVx,1-Math.exp(-14*dt));
       if(Math.abs(mv)>0.12){if(f.state!=="walk")setState(f,"walk");f.walkPhase+=dt*10.5*Math.abs(mv);}
       else if(f.state!=="idle")setState(f,"idle");
@@ -3357,12 +3638,13 @@ function updateFighter(f,foe,dt,time){
       if((f.state!=="attack"&&f.state!=="ult")||!f.action)break;
       if(f.state==="attack"&&!isAirborne(f)){
         var a=f.action;
-        f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*1.15:lerp(f.vx,0,1-Math.exp(-9*dt));
+        f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*(a.lunge||1.15):lerp(f.vx,0,1-Math.exp(-9*dt));
       }
       if(f.t>=f.action.dur){
         if(f.buffered&&game.phase==="fight"){
           var nxt=f.buffered;f.buffered=null;
-          f.x+=f.facing*0.12;
+          var na=actionFor(f,nxt);
+          f.x+=f.facing*(na?na.stepIn:0.12);
           startAttack(f,nxt);
         }else setState(f,isAirborne(f)?"jump":"idle");
       }
@@ -3374,7 +3656,7 @@ function updateFighter(f,foe,dt,time){
       break;
     case "jump": {
       var mv2=(game.phase==="fight")?f.input.move:0;
-      f.vx=lerp(f.vx,mv2*2.7,1-Math.exp(-4*dt));
+      f.vx=lerp(f.vx,mv2*(f.cfg.speed||3.55)*0.76,1-Math.exp(-4*dt));
       break;
     }
     case "hitstun": f.vx=lerp(f.vx,0,1-Math.exp(-6*dt));
@@ -3395,7 +3677,15 @@ function updateFighter(f,foe,dt,time){
     if(f.y<=0){
       f.y=0;f.vy=0;
       if(f.state==="jump"){setState(f,"idle");f.landT=0.32;f.landSeq++;}
-      else if(f.state==="attack"&&f.actionName==="jumpAtk")setState(f,"idle");
+      else if(f.state==="attack"&&f.actionName==="jumpAtk"){
+        if(f.action&&f.action.slam){ /* 緋燕墜 landing shockwave */
+          spawnGroundRing(f.x,f.cfg.trail,true);
+          spawnRing(f.x,PLATFORM_Y+0.35,0.3,f.cfg.trail);
+          burst(f.x,PLATFORM_Y+0.3,0.3,f.cfg.trail,34,3.6,2.4);
+          game.shake=Math.max(game.shake,reducedMotion?0:0.16);buzz(20);
+        }
+        setState(f,"idle");
+      }
       spawnDust(f.x,PLATFORM_Y+0.05,f.state==="down"||f.state==="ko"?9:5,1.1,0.8);
       if(f.state==="down"||f.state==="ko")spawnGroundRing(f.x,0xcbb59a,false);
       SFX.land();
@@ -3643,7 +3933,9 @@ window.__fight={fighters:fighters,game:game,startMatch:startMatch,tryAction:tryA
   sanitizeRoomCode:sanitizeRoomCode,encodeSdpCode:encodeSdpCode,decodeSdpCode:decodeSdpCode,
   sigListen:sigListen,sigPublish:sigPublish,attemptSigJoin:attemptSigJoin,getRoomBackend:getRoomBackend,
   sanitizeNick:sanitizeNick,currentNick:currentNick,setFighterNames:setFighterNames,
-  music:music,setMuted:setMuted,SFX:SFX,applyHit:applyHit,startAttack:startAttack};
+  music:music,setMuted:setMuted,SFX:SFX,applyHit:applyHit,startAttack:startAttack,
+  MOVES:MOVES,actionFor:actionFor,loadBoard:loadBoard,renderBoard:renderBoard,
+  recordMatchResult:recordMatchResult,toggleBoard:toggleBoard};
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){setTimeout(bootGame,0);});
 else setTimeout(bootGame,0);

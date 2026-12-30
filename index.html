@@ -304,6 +304,23 @@
     font-family:inherit;font-size:17px;font-weight:900;letter-spacing:.14em;text-align:center;padding:9px 6px}
   #nickInput::placeholder{color:rgba(243,234,216,.35);font-size:13px;letter-spacing:.1em;font-weight:400}
   .nickHint{text-align:center;font-size:11.5px;line-height:1.65;color:#cbbd9c;margin-bottom:12px}
+  /* ===== 生死榜 leaderboard ===== */
+  #boardPanel{display:none;margin-top:14px;border:1px solid rgba(232,196,118,.45);padding:14px;background:rgba(0,0,0,.32)}
+  #boardPanel.open{display:block}
+  #boardPanel h3{text-align:center;letter-spacing:.4em;text-indent:.4em;font-size:15px;color:var(--gold);margin-bottom:11px}
+  .boardChars{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:11px}
+  .boardChar{flex:1 1 150px;border:1px solid rgba(232,196,118,.4);padding:9px 11px;background:rgba(0,0,0,.35);text-align:center}
+  .boardChar b{display:block;font-size:16px;letter-spacing:.3em;text-indent:.3em;margin-bottom:4px}
+  .boardChar.qing b{color:var(--p1)} .boardChar.fei b{color:#ff5c73}
+  .boardChar span{font-size:12px;color:#e6dcc4;letter-spacing:.08em;line-height:1.7}
+  .boardTable{width:100%;border-collapse:collapse;font-size:12.5px;color:#e6dcc4}
+  .boardTable th{color:var(--gold);letter-spacing:.18em;font-weight:900;padding:6px 4px;border-bottom:1px solid rgba(232,196,118,.5);text-align:center;white-space:nowrap}
+  .boardTable td{padding:6px 4px;border-bottom:1px solid rgba(232,196,118,.16);text-align:center;white-space:nowrap}
+  .boardTable td.nick{text-align:left;font-weight:900;color:#ffe9b0;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+  .boardTable .src{font-size:10px;color:#a99a78;letter-spacing:.1em}
+  .boardTable .cQing{color:var(--p1)} .boardTable .cFei{color:#ff5c73}
+  .boardEmpty{text-align:center;font-size:12.5px;color:#cbbd9c;line-height:1.8;padding:10px 0}
+  .boardNote{margin-top:10px;text-align:center;font-size:11px;line-height:1.7;color:#a99a78}
   #btnMute{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));
     top:calc(160px + 2vw + env(safe-area-inset-top,0px));z-index:9;min-height:34px;padding:6px 13px;
     background:linear-gradient(180deg,rgba(40,32,22,.72),rgba(10,8,16,.72));
@@ -354,6 +371,13 @@
     <div class="modes">
       <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>青衫客出劍，緋衣客由 AI 操控<br>手機觸控亦可遊玩</span></button>
       <button class="modeBtn" id="btnNet" disabled><b>連線對戰</b><span>開房間取得房號，朋友輸入房號加入<br>手機亦可</span></button>
+      <button class="modeBtn" id="btnBoard"><b>生死榜</b><span>青衫客・緋衣客勝敗與死亡排行<br>暱稱／勝率／死亡次數</span></button>
+    </div>
+    <div id="boardPanel">
+      <h3>生 死 榜</h3>
+      <div class="boardChars" id="boardChars"></div>
+      <div id="boardBody"></div>
+      <div class="boardNote" id="boardNote">戰績存在這台裝置，每場結算後自動更新；開啟此榜時也會讀取網站的 leaderboard.json 全域資料（若有）。</div>
     </div>
     <div id="netPanel">
       <h3>連線對戰</h3>
@@ -385,8 +409,9 @@
       </div>
     </div>
     <div class="tips">
-      <b>劍法要訣</b>：輕擊可三段連招（蝴蝶穿花→回風拂柳→力劈華山）；出招瞬間按格擋可<b>彈反</b>，令對手失衡；
-      重擊擊倒、跳躍中輕擊為跳劈；閃避翻滾有無敵幀。命中與格擋累積<b>氣</b>，氣滿放<b>流星趕月</b>五段突襲。
+      <b>劍法要訣</b>：兩人劍路截然不同——<b>青衫客</b>沉穩重劍（蝴蝶穿花→回風拂柳→力劈華山、旋風斬擊倒、大招<b>流星趕月</b>五段突襲，青色劍氣）；
+      <b>緋衣客</b>靈巧連段（緋燕掠影→紅綾雙刺雙段突刺→落英繽紛、緋月旋身三段旋斬、空中輕擊緋燕墜下劈、大招<b>緋月連斬</b>七段紅色劍光，攻速與移速更快、單段傷害較低）。
+      出招瞬間按格擋可<b>彈反</b>令對手失衡；閃避翻滾有無敵幀——<b>往前翻</b>是貼地前滾翻逼近，<b>往後翻</b>是後空翻拉開距離。命中與格擋累積<b>氣</b>，氣滿放大招。
       連線對戰時雙方都用同一套按鍵操作自己的劍客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
     </div>
     <div class="rotateHint">橫向持機・戰場更寬</div>
@@ -401,6 +426,7 @@
     <div class="rowBtns">
       <button class="modeBtn" id="btnRematch"><b>再戰一場</b><span>同模式重新開局</span></button>
       <button class="modeBtn" id="btnMenu"><b>回主選單</b><span>切換單人／連線</span></button>
+      <button class="modeBtn" id="btnBoardEnd"><b>生死榜</b><span>看勝敗與死亡排行</span></button>
     </div>
   </div>
 </div>

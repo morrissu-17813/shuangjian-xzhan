@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "updated": null,
+  "note": "雙劍X戰生死榜全域資料。靜態網站（GitHub Pages）無法由瀏覽器寫入此檔；全域排行需後端端點接收 POST 並回寫此 JSON。目前玩家戰績存在各自裝置，開啟生死榜時會讀取此檔合併顯示。",
+  "chars": {
+    "qing": { "wins": 0, "losses": 0, "deaths": 0 },
+    "fei": { "wins": 0, "losses": 0, "deaths": 0 }
+  },
+  "players": []
+}
