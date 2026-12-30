@@ -4,6 +4,19 @@ function isSecurityErr(err){
   var m=String((err&&err.message)||err||"");
   return (err&&err.name==="SecurityError")||/SecurityError|operation is insecure/i.test(m);
 }
+/* Small auto-dismissing error toast (see #errBox CSS: top-center,
+   pointer-events:none). The same message repeating every frame is
+   shown once, not kept alive forever. */
+var errHideTimer=null,errShownMsg="",errShownAt=0;
+function showErr(msg){
+  var b=document.getElementById("errBox");if(!b)return;
+  var now=Date.now();
+  if(msg===errShownMsg&&now-errShownAt<30000)return;
+  errShownMsg=msg;errShownAt=now;
+  b.textContent=msg;b.style.display="block";
+  if(errHideTimer)clearTimeout(errHideTimer);
+  errHideTimer=setTimeout(function(){b.style.display="none";},6000);
+}
 window.addEventListener("error",function(e){
   /* Sandboxed public-share iframes throw SecurityError for storage /
      EventSource / RTC access. That is an environment restriction, not a
@@ -18,8 +31,7 @@ window.addEventListener("error",function(e){
     if(window.console)console.warn("ignored SecurityError (sandboxed environment)",e.message);
     return;
   }
-  var b=document.getElementById("errBox");b.style.display="block";
-  b.textContent="發生錯誤："+(e.message||e.type);
+  showErr("發生錯誤："+(e.message||e.type));
 });
 window.addEventListener("unhandledrejection",function(e){
   if(isSecurityErr(e.reason)){e.preventDefault();return;}
@@ -432,9 +444,7 @@ function loadFighterModel(f){
     modelsFailed=true;
     var note=document.getElementById("loadNote");
     if(note)note.textContent="角色模型載入失敗，請重新整理頁面再試。";
-    var b=document.getElementById("errBox");
-    b.style.display="block";
-    b.textContent="角色模型載入失敗："+f.cfg.model;
+    showErr("角色模型載入失敗："+f.cfg.model);
     if(window.console)console.error(err);
   });
 }
@@ -867,7 +877,7 @@ var comboState={count:0,owner:null,timer:0};
 
 function setState(f,state){
   f.state=state;f.t=0;f.stateSeq++;
-  if(state!=="attack"&&state!=="ult")f.action=null;
+  if(state!=="attack"&&state!=="ult"){f.action=null;f.actionName="";}
 }
 function startAttack(f,actionName){
   var a=ACTIONS[actionName];
@@ -2318,9 +2328,9 @@ function guestPredict(act){
     f.action=ACTIONS.ult;f.actionName="ult";f.state="ult";f.t=0;f.slashSpawned=false;
     f.stateSeq++;net.pred={until:now+420};SFX.ult();showMoveName("流星趕月");
   }else if(act==="jump"&&f.y<=0.02){
-    f.state="jump";f.t=0;f.stateSeq++;net.pred={until:now+320};SFX.jump();
+    f.state="jump";f.t=0;f.action=null;f.actionName="";f.stateSeq++;net.pred={until:now+320};SFX.jump();
   }else if(act==="dodge"&&f.y<=0.02){
-    f.state="dodge";f.t=0;f.dodgeDir=net.lastLocalMove!==0?Math.sign(net.lastLocalMove):-f.facing;
+    f.state="dodge";f.t=0;f.action=null;f.actionName="";f.dodgeDir=net.lastLocalMove!==0?Math.sign(net.lastLocalMove):-f.facing;
     f.stateSeq++;net.pred={until:now+380};SFX.dodge();
   }
 }
@@ -2438,9 +2448,9 @@ function applyGuestSnapshot(dt){
       f.state="block";f.actionName="";f.action=null;
     }else{
       if(fi===1)net.pred=null;
-      f.state=cur.state;
-      f.actionName=cur.actionName;
-      f.action=cur.actionName?ACTIONS[cur.actionName]:null;
+      f.action=cur.actionName?(ACTIONS[cur.actionName]||null):null;
+      f.state=((cur.state==="attack"||cur.state==="ult")&&!f.action)?"idle":cur.state;
+      f.actionName=f.action?cur.actionName:"";
       f.t=cur.t+Math.min(0.12,(now-latest.recv)/1000);
     }
   }
@@ -2817,6 +2827,10 @@ function updateFighter(f,foe,dt,time){
     case "block": f.vx=lerp(f.vx,0,1-Math.exp(-10*dt));break;
     case "attack": case "ult": {
       if(game.phase==="fight")resolveAttackHit(f,foe);
+      /* resolveAttackHit can change our own state mid-frame: a parried
+         attack switches us to "stagger" and clears f.action, so bail
+         out before touching f.action.dur / hitAt below. */
+      if((f.state!=="attack"&&f.state!=="ult")||!f.action)break;
       if(f.state==="attack"&&!isAirborne(f)){
         var a=f.action;
         f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*1.15:lerp(f.vx,0,1-Math.exp(-9*dt));
@@ -3072,8 +3086,7 @@ function frame(){
       else renderer.render(scene,camera);
     }
   }catch(err){
-    var b=document.getElementById("errBox");
-    b.style.display="block";b.textContent="發生錯誤："+(err&&err.message?err.message:err);
+    showErr("發生錯誤："+(err&&err.message?err.message:err));
     if(window.console)console.error(err);
   }
 }
