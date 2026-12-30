@@ -16,7 +16,10 @@ function bootGame(){
   var lastTouchEnd=0;
   document.addEventListener("touchend",function(e){
     var now=Date.now();
-    if(now-lastTouchEnd<350&&!isInput(e.target))e.preventDefault(); /* double-tap zoom */
+    /* buttons already have touch-action:manipulation (no double-tap zoom),
+       and preventDefault here would swallow their click on fast taps */
+    var onButton=e.target&&e.target.closest&&e.target.closest("button");
+    if(now-lastTouchEnd<350&&!isInput(e.target)&&!onButton)e.preventDefault();
     lastTouchEnd=now;
   },{passive:false});
   document.addEventListener("touchmove",function(e){
@@ -89,17 +92,116 @@ function tryFullscreen(){
   }catch(e){}
 }
 
+/* ================= 角色池 / 場景池（清單驅動，可擴充） =================
+   新增角色：在 CHARACTERS 加一筆（id/名字/流派/頭像/模型/招式組/能力值），
+   在 MOVES 加同名招式組，模型與頭像放進 assets 並登記素材快取清單，
+   選角 UI、生死榜、HUD 頭像、連線同步都會自動跟上，不用改流程程式。
+   新增場景：在 STAGES 加一筆（天空/地面/燈光/裝飾/天氣/音樂），
+   寫一個 builder 函式登記進 STAGE_BUILDERS，選場 UI 與房主同步自動跟上。 */
+var CHARACTERS=[
+  {id:"qing",name:"青衫客",style:"沉穩重劍流・一劍定江山",accent:"#37d6c8",
+   portrait:"assets/portrait_qing.webp",moves:"qing",
+   stats:{speed:3,power:5,move:3,difficulty:2}, /* 攻速/傷害/移速/難度（滿分5） */
+   mirrorTrail:0xffd76a,mirrorTassel:0xe8c476,mirrorHitFx:0xffe9a3,
+   cfg:{name:"青衫客",charId:"qing",model:"assets/fighter_qingshanke.glb",modelYaw:0,modelScale:1.1,
+     modelY:-0.02,swordDir:[4,2.2,24],swordPos:[5.5,-4,4],
+     speed:3.55,dodgeVx:6.2,jumpVy:6.4,hitFx:0x9ff5ea,
+     trimCss:"#e8c476",tassel:0x37d6c8,trail:0x54f2e2,swordRot:[0,0,0]}},
+  {id:"fei",name:"緋衣客",style:"靈巧連段流・緋月連斬",accent:"#ff5c73",
+   portrait:"assets/portrait_fei.webp",moves:"fei",
+   stats:{speed:5,power:3,move:5,difficulty:4},
+   mirrorTrail:0xb78cff,mirrorTassel:0x9a6bff,mirrorHitFx:0xd3b3ff,
+   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:Math.PI,modelScale:1.02,
+     speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
+     trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}}
+];
+function charById(id){
+  for(var i=0;i<CHARACTERS.length;i++)if(CHARACTERS[i].id===id)return CHARACTERS[i];
+  return CHARACTERS[0];
+}
+function sanitizeCharId(id,fallback){
+  for(var i=0;i<CHARACTERS.length;i++)if(CHARACTERS[i].id===id)return id;
+  return fallback||CHARACTERS[0].id;
+}
+var STAGES=[
+  {id:"dusk-city",name:"黃昏古城",style:"落日城門・燈籠石牆",build:"duskCity",
+   sky:"assets/sky_dusk_1k.hdr",skyGradient:["#2a1e3e","#7a3b4a","#e88a4d"],bgIntensity:0.8,
+   fog:{color:0x241a2e,density:0.016},exposure:1.42,
+   sun:{color:0xffa860,intensity:4.0,pos:[-10,4.8,3.2]},
+   hemi:{sky:0x7e93bd,ground:0x33241c,intensity:0.52},
+   rim:{color:0x86c5ff,intensity:1.7,pos:[8,5.5,-8]},
+   textures:{ground:"cobblestone_floor_04",platform:"wood_planks_grey",
+     wall:"stone_brick_wall_001",door:"wood_planks_grey",pillar:"wood_planks_grey"},
+   decor:{banners:[["劍","#123f42"],["俠","#5e1a1e"]],lantern:0xff9a4a,lanternGlow:0xff9a3c,
+     celestial:{type:"sun",color:0xffb36b,pos:[-15,7.5,-15],scale:10,opacity:0.6},
+     groundFog:{color:0xd8b48f,opacity:0.085}},
+   weather:{type:"leaves+motes",leafColors:[0xd98a3c,0xc25e2e,0xe8b45a,0xa8432a],
+     moteColor:0xffd9b0,moteOpacity:0.5,moteSize:0.055},
+   music:{menu:"assets/bgm_menu.mp3",battle:"assets/bgm_battle.mp3"}},
+  {id:"bamboo-dawn",name:"竹林清晨",style:"晨霧竹影・石燈籠",build:"bambooDawn",
+   sky:null,skyGradient:["#5f8a6e","#9dc0a2","#e6efdb"],bgIntensity:1,envIntensity:0.45,
+   fog:{color:0xa9c2a4,density:0.013},exposure:1.3,
+   sun:{color:0xffe6bb,intensity:3.2,pos:[7,9,4]},
+   hemi:{sky:0xcfe4d2,ground:0x44503a,intensity:0.75},
+   rim:{color:0xbfe8c8,intensity:1.1,pos:[-8,6,-8]},
+   textures:{ground:"cobblestone_floor_04",platform:"stone_brick_wall_001",
+     wall:"stone_brick_wall_001",door:"wood_planks_grey",pillar:"wood_planks_grey"},
+   decor:{banners:[["竹","#1d4630"],["林","#274d2a"]],lantern:0xffb36b,lanternGlow:0xffa050,
+     celestial:{type:"sun",color:0xfff2cf,pos:[13,9.5,-16],scale:8,opacity:0.45},
+     groundFog:{color:0xe4efe0,opacity:0.12}},
+   weather:{type:"leaves+motes",leafColors:[0x7fae56,0x5d8f43,0xa9c46a,0x8a9a52],
+     moteColor:0xeaffea,moteOpacity:0.42,moteSize:0.05},
+   music:{menu:"assets/bgm_menu.mp3",battle:"assets/bgm_battle.mp3"}}
+  /* 之後新增場景範例（雪山/江邊月夜/擂台）：照上面格式加一筆，
+     build 指向 STAGE_BUILDERS 裡的新 builder 即可。 */
+];
+function stageById(id){
+  for(var i=0;i<STAGES.length;i++)if(STAGES[i].id===id)return STAGES[i];
+  return STAGES[0];
+}
+function sanitizeStageId(id,fallback){
+  for(var i=0;i<STAGES.length;i++)if(STAGES[i].id===id)return id;
+  return fallback||STAGES[0].id;
+}
+
+/* ================= 畫質分級（效能分級 + FPS 自動降級） =================
+   五檔：ultra→high→balanced→performance→minimum。手機也開輕量 Bloom
+   （半解析度以下）、pixelRatio 上限 1.75、陰影 2048；FPS 監測發現卡頓
+   就逐檔降（關 Bloom/降解析度/降陰影），並把裝置等級記在這台裝置，
+   下次直接以該檔開局。流暢時也會緩慢升回，不犧牲操作延遲。 */
+var GFX_TIERS=[
+  {name:"ultra",      prMobile:1.75,prDesktop:2.0, bloom:true, bloomScale:0.5, bloomStrength:0.55,shadow:2048,aniso:8,reflect:true},
+  {name:"high",       prMobile:1.5, prDesktop:1.75,bloom:true, bloomScale:0.42,bloomStrength:0.46,shadow:2048,aniso:4,reflect:true},
+  {name:"balanced",   prMobile:1.3, prDesktop:1.5, bloom:true, bloomScale:0.34,bloomStrength:0.36,shadow:1024,aniso:4,reflect:false},
+  {name:"performance",prMobile:1.15,prDesktop:1.3, bloom:false,bloomScale:0.3, bloomStrength:0,   shadow:1024,aniso:2,reflect:false},
+  {name:"minimum",    prMobile:1.0, prDesktop:1.15,bloom:false,bloomScale:0.25,bloomStrength:0,   shadow:512, aniso:1,reflect:false}
+];
+var GFX_KEY="shuangjian.gfxTier.v1";
+var gfxTierIdx=0;
+try{
+  var savedTier=parseInt(window.localStorage.getItem(GFX_KEY),10);
+  if(isFinite(savedTier))gfxTierIdx=clamp(savedTier,0,GFX_TIERS.length-1);
+}catch(e){}
+function gfxTier(){return GFX_TIERS[gfxTierIdx];}
+function saveGfxTier(){
+  try{window.localStorage.setItem(GFX_KEY,String(gfxTierIdx));}catch(e){}
+}
+function gfxPixelRatio(){
+  var cap=QUALITY==="desktop"?gfxTier().prDesktop:gfxTier().prMobile;
+  return Math.min(window.devicePixelRatio||1,cap);
+}
+
 /* ================= Renderer / scene ================= */
 var renderer=new THREE.WebGLRenderer({antialias:QUALITY==="desktop",powerPreference:"high-performance"});
 var SOFTWARE_GL=false;
 try{var dbg=renderer.getContext().getExtension("WEBGL_debug_renderer_info");
   var rname=dbg?String(renderer.getContext().getParameter(dbg.UNMASKED_RENDERER_WEBGL)):"";
   SOFTWARE_GL=/swiftshader|llvmpipe|software/i.test(rname);}catch(e){}
-renderer.setPixelRatio(SOFTWARE_GL?0.65:Math.min(window.devicePixelRatio||1,QUALITY==="desktop"?1.75:1.3));
+renderer.setPixelRatio(SOFTWARE_GL?0.65:gfxPixelRatio());
 renderer.shadowMap.enabled=!SOFTWARE_GL;
-renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.38;
+renderer.toneMappingExposure=1.42;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 document.getElementById("gl").appendChild(renderer.domElement);
 var scene=new THREE.Scene();
@@ -148,12 +250,7 @@ function parseHDR(buf){
   tex.needsUpdate=true;
   return tex;
 }
-(window.AssetCache?AssetCache.buffer("assets/sky_dusk_1k.hdr"):fetch("assets/sky_dusk_1k.hdr").then(function(r){return r.arrayBuffer();})).then(function(buf){
-  var tex=parseHDR(buf);
-  scene.background=tex;
-  if("backgroundIntensity" in scene)scene.backgroundIntensity=0.74;
-  scene.environment=pmrem.fromEquirectangular(tex).texture;
-}).catch(function(){});
+/* 天空由 applyStage 依場景資料載入（HDRI 或漸層），見場景池。 */
 
 /* ================= PBR textures (Poly Haven CC0) ================= */
 var texCache={},texClones={};
@@ -166,7 +263,7 @@ function pbrSet(id,rx,ry){
          clones registered below get the image the moment it lands */
       var base=new THREE.Texture();
       base.wrapS=base.wrapT=THREE.RepeatWrapping;
-      base.anisotropy=QUALITY==="desktop"?4:2;
+      base.anisotropy=Math.min(gfxTier().aniso,renderer.capabilities.getMaxAnisotropy());
       if(srgb)base.colorSpace=THREE.SRGBColorSpace;
       texCache[key]=base;texClones[key]=[];
       var apply=function(u){
@@ -190,10 +287,7 @@ function pbrSet(id,rx,ry){
   }
   return {map:load("diff",true),normalMap:load("nor_gl",false),roughnessMap:load("rough",false)};
 }
-var cobble=pbrSet("cobblestone_floor_04",13,9);
-var stone=pbrSet("stone_brick_wall_001",2.6,1.1);
-var stoneSide=pbrSet("stone_brick_wall_001",2.2,1);
-var wood=pbrSet("wood_planks_grey",5,3);
+/* 場景材質由各場景 builder 依 stage.textures 建立 */
 function stdMat(set,rough,extra){
   var m=new THREE.MeshStandardMaterial({map:set.map,normalMap:set.normalMap,roughnessMap:set.roughnessMap,
     roughness:rough,metalness:0.0,envMapIntensity:0.95});
@@ -205,99 +299,481 @@ function stdMat(set,rough,extra){
 var sun=new THREE.DirectionalLight(0xffa860,4.0);
 sun.position.set(-10,4.8,3.2);
 sun.castShadow=true;
-sun.shadow.mapSize.set((QUALITY==="desktop"&&!SOFTWARE_GL)?2048:1024,(QUALITY==="desktop"&&!SOFTWARE_GL)?2048:1024);
-sun.shadow.camera.left=-13;sun.shadow.camera.right=13;
-sun.shadow.camera.top=10;sun.shadow.camera.bottom=-4;
-sun.shadow.camera.near=1;sun.shadow.camera.far=34;
-sun.shadow.bias=-0.0006;sun.shadow.normalBias=0.02;
+sun.shadow.mapSize.set(gfxTier().shadow,gfxTier().shadow);
+sun.shadow.camera.left=-9.5;sun.shadow.camera.right=9.5; /* 收緊到擂台，陰影更銳利 */
+sun.shadow.camera.top=7;sun.shadow.camera.bottom=-2;
+sun.shadow.camera.near=2;sun.shadow.camera.far=30;
+sun.shadow.bias=-0.00035;sun.shadow.normalBias=0.03; /* 防 acne 又不漏光 */
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0x7e93bd,0x33241c,0.52));
-var rim=new THREE.DirectionalLight(0x86c5ff,1.7);rim.position.set(8,5.5,-8);scene.add(rim);
-var lanternLights=[];
+var hemi=new THREE.HemisphereLight(0x7e93bd,0x33241c,0.52);scene.add(hemi);
+var rim=new THREE.DirectionalLight(0x86c5ff,1.25);rim.position.set(8,5.5,-8);scene.add(rim);
+/* 雙色角色邊緣光：左青右緋（顏色跟著選角走，鏡像換色也跟著換） */
+var rimCharL=new THREE.DirectionalLight(0x54f2e2,1.15);rimCharL.position.set(-6,3.4,-6);scene.add(rimCharL);
+var rimCharR=new THREE.DirectionalLight(0xff3b57,1.15);rimCharR.position.set(6,3.4,-6);scene.add(rimCharR);
+/* lanternLights 由場景 builder 建立，見 stageFx */
 
-/* ================= Arena ================= */
-function box(w,h,d,mat,x,y,z,parent){
-  var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
-  m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;
-  (parent||scene).add(m);return m;
-}
-var ground=new THREE.Mesh(new THREE.PlaneGeometry(46,30),stdMat(cobble,0.58));
-ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-var platform=box(16.4,0.22,5.6,stdMat(wood,0.42),0,0.11,0);
-platform.castShadow=false;
-var platEdgeMat=new THREE.MeshStandardMaterial({color:0x4a3524,roughness:0.85});
-box(16.4,0.1,0.18,platEdgeMat,0,0.24,2.8);box(16.4,0.1,0.18,platEdgeMat,0,0.24,-2.8);
-var wallMat=stdMat(stone,0.95);
-box(15,5.4,0.7,wallMat,-8.6,2.7,-6.2);
-box(15,5.4,0.7,wallMat,8.6,2.7,-6.2);
-box(4.4,1.7,0.7,wallMat,0,4.55,-6.2);
-box(0.5,3.8,0.9,wallMat,-1.95,1.9,-6.2);
-box(0.5,3.8,0.9,wallMat,1.95,1.9,-6.2);
-var doorMat=stdMat(pbrSet("wood_planks_grey",1.4,1.6),0.88,{color:0x9a7a5c});
-var doorL=box(1.68,3.7,0.14,doorMat,-0.86,1.85,-6.45);
-var doorR=box(1.68,3.7,0.14,doorMat,0.86,1.85,-6.45);
-var studMat=new THREE.MeshStandardMaterial({color:0x2c2620,roughness:0.5,metalness:0.8});
-for(var dxi=-1;dxi<=1;dxi+=2)for(var dyi=0;dyi<4;dyi++)for(var dzi=0;dzi<3;dzi++){
-  var stud=new THREE.Mesh(new THREE.SphereGeometry(0.045,8,6),studMat);
-  stud.position.set(dxi*0.86+ (dzi-1)*0.5,0.55+dyi*0.85,-6.36);scene.add(stud);
-}
-var capMat=new THREE.MeshStandardMaterial({color:0x35313c,roughness:0.9});
-box(31.5,0.34,1.15,capMat,0,5.57,-6.2);
-var sideMat=stdMat(stoneSide,0.95);
-box(0.7,4.4,13,sideMat,-11.5,2.2,-1);box(0.7,4.4,13,sideMat,11.5,2.2,-1);
-box(1.1,0.3,13,capMat,-11.5,4.55,-1);box(1.1,0.3,13,capMat,11.5,4.55,-1);
-var roofMat=new THREE.MeshStandardMaterial({color:0x2c2733,roughness:1});
-var houseMat=new THREE.MeshStandardMaterial({color:0x3d3542,roughness:1});
-function rooftop(x,z,w,h){
-  var g=new THREE.Group();g.position.set(x,0,z);
-  var body=new THREE.Mesh(new THREE.BoxGeometry(w,h,w*0.8),houseMat);body.position.y=h/2;g.add(body);
-  var roof=new THREE.Mesh(new THREE.ConeGeometry(w*0.78,h*0.42,4),roofMat);
-  roof.position.y=h+h*0.21;roof.rotation.y=Math.PI/4;roof.scale.z=0.72;g.add(roof);
-  scene.add(g);
-}
-rooftop(-13,-13,6,4.6);rooftop(-5.5,-15,7,5.6);rooftop(3,-14,6,4.2);
-rooftop(10.5,-13.5,7,5.2);rooftop(16,-12,5,3.8);rooftop(-18,-11,5,3.6);
-var pillarMat=stdMat(pbrSet("wood_planks_grey",1,3),0.85);
-function bannerTexture(ch,bg,fg){
-  var c=document.createElement("canvas");c.width=128;c.height=384;
-  var g=c.getContext("2d");g.fillStyle=bg;g.fillRect(0,0,128,384);
-  g.strokeStyle=fg;g.lineWidth=5;g.strokeRect(9,9,110,366);
-  g.fillStyle=fg;g.font="900 84px 'Songti TC','PMingLiU',serif";g.textAlign="center";g.textBaseline="middle";
-  g.fillText(ch,64,192);
-  var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
-}
-var banners=[];
-function pillar(x,ch,bg){
-  var p=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.2,5.6,12),pillarMat);
-  p.position.set(x,2.8,-4.4);p.castShadow=true;p.receiveShadow=true;scene.add(p);
-  box(1.15,0.14,0.14,platEdgeMat,x,5.35,-4.4);
-  var cloth=new THREE.Mesh(new THREE.PlaneGeometry(0.92,2.7,1,8),
-    new THREE.MeshStandardMaterial({map:bannerTexture(ch,bg,"#e8c476"),roughness:0.92,side:THREE.DoubleSide}));
-  cloth.position.set(x,3.95,-4.38);cloth.castShadow=true;scene.add(cloth);
-  banners.push(cloth);
-}
-pillar(-5.6,"劍","#123f42");pillar(5.6,"俠","#5e1a1e");
-function lantern(x,z,withLight){
-  var g=new THREE.Group();g.position.set(x,0,z);
-  var sm=new THREE.MeshStandardMaterial({color:0x6b6670,roughness:0.95});
-  var base=new THREE.Mesh(new THREE.CylinderGeometry(0.34,0.42,0.3,8),sm);base.position.y=0.15;g.add(base);
-  var post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.16,1.05,8),sm);post.position.y=0.8;g.add(post);
-  var glowMat=new THREE.MeshStandardMaterial({color:0xffc98a,emissive:0xff9a3c,emissiveIntensity:2.6,roughness:0.6});
-  var lamp=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.42,0.46),glowMat);lamp.position.y=1.55;g.add(lamp);
-  var cap=new THREE.Mesh(new THREE.ConeGeometry(0.52,0.34,4),sm);cap.position.y=1.93;cap.rotation.y=Math.PI/4;g.add(cap);
-  g.traverse(function(o){if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-  scene.add(g);
-  if(withLight){var pl=new THREE.PointLight(0xff9a4a,11,9.5,1.8);pl.position.set(x,1.6,z+0.3);scene.add(pl);
-  lanternLights.push({light:pl,base:11,seed:Math.random()*10});}
-}
-lantern(-7.6,-3.1,true);lantern(7.6,-3.1,true);lantern(-7.6,3.4,false);lantern(7.6,3.4,false);
-var moteCount=QUALITY==="desktop"?260:120;
-var moteGeo=new THREE.BufferGeometry();
-var motePos=new Float32Array(moteCount*3);
-for(var mi=0;mi<moteCount;mi++){
-  motePos[mi*3]=rand(-11,11);motePos[mi*3+1]=rand(0.2,5.5);motePos[mi*3+2]=rand(-5,4);
-}
-moteGeo.setAttribute("position",new THREE.BufferAttribute(motePos,3));
+/* ===== 竹林道具 factory（程式化生成，無外部貼圖；已核准預覽） ===== */
+/* Bamboo stage props — procedural Three.js factory (img2threejs-style:
+   detail inventory -> code-only reconstruction, no external textures).
+   Usage: var stage = BambooStage.create(THREE, {seed:7});
+          scene.add(stage.group); stage.update(elapsedSeconds);
+   Returns pivots for wind sway; instanced leaves/stones/litter for mobile. */
+(function (global) {
+  "use strict";
+
+  function rng(seed) {
+    var s = seed >>> 0 || 1;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  /* ---- procedural canvas textures (generated in code, no files) ---- */
+  function canvasTex(THREE, w, h, draw) {
+    var c = document.createElement("canvas"); c.width = w; c.height = h;
+    draw(c.getContext("2d"), w, h);
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+  function stoneTexture(THREE, rand) {
+    return canvasTex(THREE, 256, 256, function (g, w, h) {
+      g.fillStyle = "#8d8a80"; g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 5200; i++) {
+        var v = 105 + rand() * 70;
+        g.fillStyle = "rgba(" + v + "," + (v - 3) + "," + (v - 14) + "," + (0.25 + rand() * 0.5) + ")";
+        g.fillRect(rand() * w, rand() * h, 1 + rand() * 3, 1 + rand() * 3);
+      }
+      for (var m = 0; m < 90; m++) { /* moss patches */
+        var x = rand() * w, y = h * 0.45 + rand() * h * 0.55, r = 4 + rand() * 16;
+        var gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, "rgba(86,112,52,0.55)");
+        gr.addColorStop(1, "rgba(86,112,52,0)");
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      }
+      for (var s2 = 0; s2 < 26; s2++) { /* weather streaks */
+        g.strokeStyle = "rgba(70,68,60," + (0.08 + rand() * 0.15) + ")";
+        g.lineWidth = 1 + rand() * 2;
+        var sx = rand() * w; g.beginPath(); g.moveTo(sx, rand() * h * 0.4);
+        g.lineTo(sx + (rand() - 0.5) * 8, h * (0.5 + rand() * 0.5)); g.stroke();
+      }
+    });
+  }
+  function woodTexture(THREE, rand) {
+    return canvasTex(THREE, 256, 128, function (g, w, h) {
+      var base = g.createLinearGradient(0, 0, 0, h);
+      base.addColorStop(0, "#8a6a48"); base.addColorStop(0.5, "#77563a");
+      base.addColorStop(1, "#65482f");
+      g.fillStyle = base; g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 46; i++) {
+        var y = rand() * h;
+        g.strokeStyle = "rgba(" + (52 + rand() * 40) + "," + (36 + rand() * 26) + ",20," +
+          (0.25 + rand() * 0.45) + ")";
+        g.lineWidth = 0.6 + rand() * 1.8;
+        g.beginPath(); g.moveTo(0, y);
+        for (var x = 0; x <= w; x += 16)
+          g.lineTo(x, y + Math.sin(x * 0.05 + i) * 2.2 + (rand() - 0.5) * 2);
+        g.stroke();
+      }
+      for (var k = 0; k < 5; k++) { /* knots */
+        var kx = rand() * w, ky = rand() * h;
+        for (var r = 7; r > 1; r -= 2) {
+          g.strokeStyle = "rgba(48,32,18,0.5)"; g.lineWidth = 1.2;
+          g.beginPath(); g.ellipse(kx, ky, r * 1.7, r, 0, 0, 7); g.stroke();
+        }
+      }
+    });
+  }
+  function bambooTexture(THREE, rand, young) {
+    return canvasTex(THREE, 64, 256, function (g, w, h) {
+      var gr = g.createLinearGradient(0, 0, w, 0);
+      if (young) {
+        gr.addColorStop(0, "#9aa94e"); gr.addColorStop(0.35, "#c2c46a");
+        gr.addColorStop(0.55, "#aeb85a"); gr.addColorStop(1, "#8b9a44");
+      } else {
+        gr.addColorStop(0, "#4c7a34"); gr.addColorStop(0.32, "#7cab4e");
+        gr.addColorStop(0.52, "#93bc5c"); gr.addColorStop(0.75, "#5d8c3c");
+        gr.addColorStop(1, "#41692c");
+      }
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 26; i++) { /* vertical fibre streaks */
+        g.strokeStyle = "rgba(240,248,210," + (0.05 + rand() * 0.12) + ")";
+        g.lineWidth = 1;
+        var x = rand() * w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (rand() - 0.5) * 4, h); g.stroke();
+      }
+      for (var s = 0; s < 40; s++) {
+        g.fillStyle = "rgba(52,80,36," + (0.1 + rand() * 0.2) + ")";
+        g.fillRect(rand() * w, rand() * h, 1.5, 3 + rand() * 9);
+      }
+    });
+  }
+
+  /* ---- leaf geometry: tapered lanceolate blade, bent, vertex gradient ---- */
+  function leafGeometry(THREE) {
+    var seg = 6, pos = [], col = [], idx = [], uv = [];
+    var cBase = new THREE.Color(0x3d6b28), cTip = new THREE.Color(0x8fbf52), tmp = new THREE.Color();
+    for (var i = 0; i <= seg; i++) {
+      var t = i / seg;                       /* 0 base -> 1 tip, length 1 */
+      var halfW = 0.085 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.95)) * (1 - t * 0.55);
+      var bend = -0.34 * t * t;              /* droop */
+      var fold = 0.028 * (1 - t);            /* V-fold along midrib */
+      pos.push(-halfW, t, bend - fold, 0, t, bend, halfW, t, bend - fold);
+      tmp.copy(cBase).lerp(cTip, t);
+      for (var j = 0; j < 3; j++) {
+        var shade = j === 1 ? 1.12 : 0.92;
+        col.push(Math.min(1, tmp.r * shade), Math.min(1, tmp.g * shade), Math.min(1, tmp.b * shade));
+        uv.push(j / 2, t);
+      }
+      if (i < seg) {
+        var a = i * 3;
+        idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5);
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    return geo;
+  }
+
+  function create(THREE, opts) {
+    opts = opts || {};
+    var showLantern = opts.lantern !== false;
+    var showSign = opts.sign !== false;
+    var showMound = opts.mound !== false;
+    var showScatter = opts.scatter !== false;
+    var showMist = opts.mist !== false;
+    var rand = rng(opts.seed == null ? 7 : opts.seed);
+    var group = new THREE.Group();
+    var pivots = [];
+
+    var stoneMat = new THREE.MeshStandardMaterial({
+      map: stoneTexture(THREE, rand), roughness: 0.95, metalness: 0 });
+    var stoneDark = new THREE.MeshStandardMaterial({
+      map: stoneMat.map, color: 0xe3ded2, roughness: 1 });
+    var woodMat = new THREE.MeshStandardMaterial({
+      map: woodTexture(THREE, rand), roughness: 0.9 });
+    var bambooMat = new THREE.MeshStandardMaterial({
+      map: bambooTexture(THREE, rand, false), roughness: 0.55 });
+    var bambooYoungMat = new THREE.MeshStandardMaterial({
+      map: bambooTexture(THREE, rand, true), roughness: 0.6 });
+    var nodeMat = new THREE.MeshStandardMaterial({ color: 0xd8dcb4, roughness: 0.7 });
+    var leafMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+    var leafGeo = leafGeometry(THREE);
+
+    /* ================= bamboo cluster ================= */
+    var stalks = [
+      { x: -1.55, z: -0.25, h: 5.6, r: 0.085, lean: -0.035 },
+      { x: -1.28, z: 0.18, h: 6.3, r: 0.095, lean: 0.012 },
+      { x: -0.98, z: -0.32, h: 6.7, r: 0.105, lean: 0.03 },
+      { x: -0.72, z: 0.22, h: 6.1, r: 0.09, lean: 0.055 },
+      { x: -0.45, z: -0.15, h: 5.2, r: 0.07, lean: 0.085 },
+      { x: -1.78, z: 0.35, h: 4.4, r: 0.06, lean: -0.07 },
+      { x: -0.22, z: 0.3, h: 3.6, r: 0.038, lean: 0.1, young: true }
+    ];
+    var dummy = new THREE.Object3D();
+    if (opts.stalkCount) stalks = stalks.slice(0, opts.stalkCount);
+    stalks.forEach(function (st, si) {
+      var pivot = new THREE.Group();
+      pivot.position.set(st.x, 0, st.z);
+      pivot.userData.phase = si * 1.37;
+      group.add(pivot); pivots.push(pivot);
+
+      var segH = opts.segH || 0.62, nSeg = Math.ceil(st.h / segH), bendX = 0;
+      var segX = [], ringX = [], branchX = [];
+      var leafXforms = [];
+      for (var i = 0; i < nSeg; i++) {
+        var t = i / nSeg;
+        var r = st.r * (1 - t * 0.45);
+        bendX += st.lean * segH * (0.4 + t);
+        segX.push({ x: bendX, y: segH * (i + 0.5), z: 0,
+          rz: -st.lean * (0.4 + t), sx: r, sy: segH, sz: r });
+        if (i > 0) { /* pale node ring */
+          ringX.push({ x: bendX - st.lean * segH * 0.5, y: segH * i, z: 0,
+            s: r * 1.02 });
+        }
+        /* branchlets + leaves from upper 2/3 */
+        if (t > 0.3) {
+          var nBr = 2 + Math.floor(rand() * 2);
+          for (var b = 0; b < nBr; b++) {
+            var ang = rand() * Math.PI * 2;
+            var by = segH * (i + 0.55 + rand() * 0.4);
+            var bl = 0.5 + rand() * 0.55;
+            var dir = new THREE.Vector3(Math.cos(ang), 0.55 + rand() * 0.3, Math.sin(ang)).normalize();
+            branchX.push({ x: bendX + dir.x * bl / 2, y: by + dir.y * bl / 2,
+              z: dir.z * bl / 2, dir: dir, len: bl });
+            var nLeaf = 7 + Math.floor(rand() * 6);
+            for (var lf = 0; lf < nLeaf; lf++) {
+              var lt = 0.35 + 0.65 * (lf / nLeaf);
+              leafXforms.push({
+                x: bendX + dir.x * bl * lt + (rand() - 0.5) * 0.14,
+                y: by + dir.y * bl * lt + (rand() - 0.5) * 0.1,
+                z: dir.z * bl * lt + (rand() - 0.5) * 0.14,
+                ry: ang + (rand() - 0.5) * 1.5,
+                rz: 0.95 + rand() * 0.85,          /* droop outward-down */
+                s: (0.36 + rand() * 0.28) * (st.young ? 0.7 : 1)
+              });
+            }
+          }
+        }
+      }
+      /* crown leaves at tip */
+      for (var c = 0; c < 16; c++) {
+        leafXforms.push({
+          x: bendX + (rand() - 0.5) * 0.3, y: st.h - rand() * 0.35,
+          z: (rand() - 0.5) * 0.3, ry: rand() * Math.PI * 2,
+          rz: 0.5 + rand() * 1.0, s: 0.4 + rand() * 0.3
+        });
+      }
+      var leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafXforms.length);
+      leafXforms.forEach(function (L, li) {
+        dummy.position.set(L.x, L.y, L.z);
+        dummy.rotation.set(0, L.ry, 0);
+        dummy.rotateX(-0.4 - rand() * 0.4);
+        dummy.rotateZ(L.rz);
+        dummy.scale.setScalar(L.s);
+        dummy.updateMatrix();
+        leaves.setMatrixAt(li, dummy.matrix);
+      });
+        leaves.castShadow = true;
+      pivot.add(leaves);
+      /* instanced culms/rings/branches: 3 draw calls per stalk instead of ~35 */
+      var culmMat = st.young ? bambooYoungMat : bambooMat;
+      var culms = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.96, 1, 1, 10, 1), culmMat, segX.length);
+      segX.forEach(function (X, xi) {
+        dummy.position.set(X.x, X.y, X.z);
+        dummy.rotation.set(0, 0, X.rz);
+        dummy.scale.set(X.sx, X.sy, X.sz);
+        dummy.updateMatrix(); culms.setMatrixAt(xi, dummy.matrix);
+      });
+      culms.castShadow = true; pivot.add(culms);
+      if (ringX.length) {
+        var rings = new THREE.InstancedMesh(
+          new THREE.TorusGeometry(1, 0.16, 6, 14), nodeMat, ringX.length);
+        ringX.forEach(function (X, xi) {
+          dummy.position.set(X.x, X.y, X.z);
+          dummy.rotation.set(Math.PI / 2, 0, 0);
+          dummy.scale.setScalar(X.s);
+          dummy.updateMatrix(); rings.setMatrixAt(xi, dummy.matrix);
+        });
+        pivot.add(rings);
+      }
+      if (branchX.length) {
+        var branches = new THREE.InstancedMesh(
+          new THREE.CylinderGeometry(0.5, 1, 1, 5), culmMat, branchX.length);
+        branchX.forEach(function (X, xi) {
+          dummy.position.set(X.x, X.y, X.z);
+          dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), X.dir);
+          dummy.scale.set(0.016, X.len, 0.016);
+          dummy.updateMatrix(); branches.setMatrixAt(xi, dummy.matrix);
+          dummy.quaternion.identity();
+        });
+        pivot.add(branches);
+      }
+    });
+
+    /* ================= stone lantern ================= */
+    var lantern = new THREE.Group();
+    lantern.position.set(0.85, 0, 0.05);
+    if (showLantern) group.add(lantern);
+    function stone(geo, x, y, z, mat) {
+      var m = new THREE.Mesh(geo, mat || stoneMat);
+      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+      lantern.add(m); return m;
+    }
+    stone(new THREE.BoxGeometry(0.95, 0.13, 0.95), 0, 0.065, 0);                    /* base slab */
+    stone(new THREE.CylinderGeometry(0.4, 0.46, 0.2, 8), 0, 0.23, 0);               /* plinth */
+    var shaftPts = [];
+    [[0.30, 0], [0.24, 0.12], [0.20, 0.42], [0.21, 0.68], [0.27, 0.86], [0.30, 0.95]]
+      .forEach(function (p) { shaftPts.push(new THREE.Vector2(p[0], p[1])); });
+    stone(new THREE.LatheGeometry(shaftPts, 10), 0, 0.33, 0);                       /* curved shaft */
+    stone(new THREE.CylinderGeometry(0.44, 0.34, 0.16, 4), 0, 1.36, 0)
+      .rotation.y = Math.PI / 4;                                                    /* middle platform */
+    /* firebox: corner posts + top/bottom frames + glowing core */
+    var fbY = 1.44, fbH = 0.42, fbW = 0.46;
+    stone(new THREE.BoxGeometry(fbW + 0.08, 0.07, fbW + 0.08), 0, fbY + 0.035, 0);
+    stone(new THREE.BoxGeometry(fbW + 0.08, 0.07, fbW + 0.08), 0, fbY + fbH - 0.035, 0);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      stone(new THREE.BoxGeometry(0.1, fbH, 0.1),
+        c[0] * (fbW / 2 - 0.05), fbY + fbH / 2, c[1] * (fbW / 2 - 0.05));
+    });
+    var core = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.3, 0.3),
+      new THREE.MeshStandardMaterial({
+        color: 0xffc978, emissive: 0xff9a3c, emissiveIntensity: 2.4, roughness: 0.4 }));
+    core.position.set(0, fbY + fbH / 2, 0);
+    lantern.add(core);
+    var glow = new THREE.PointLight(0xffa050, 6, 4.5, 1.8);
+    glow.position.set(0, fbY + fbH / 2, 0);
+    lantern.add(glow);
+    /* roof: 4-sided flared cone + eave slab + orb finial */
+    var roof = stone(new THREE.CylinderGeometry(0.16, 0.78, 0.34, 4, 1), 0, fbY + fbH + 0.2, 0, stoneDark);
+    roof.rotation.y = Math.PI / 4;
+    var eave = stone(new THREE.CylinderGeometry(0.8, 0.84, 0.07, 4, 1), 0, fbY + fbH + 0.05, 0, stoneDark);
+    eave.rotation.y = Math.PI / 4;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { /* upturned corners */
+      var tip = stone(new THREE.ConeGeometry(0.07, 0.2, 4),
+        c[0] * 0.56, fbY + fbH + 0.12, c[1] * 0.56, stoneDark);
+      tip.rotation.set(c[1] * 0.5, Math.PI / 4, -c[0] * 0.5);
+    });
+    stone(new THREE.CylinderGeometry(0.17, 0.2, 0.09, 8), 0, fbY + fbH + 0.42, 0);
+    stone(new THREE.SphereGeometry(0.14, 14, 12), 0, fbY + fbH + 0.58, 0);
+
+    /* ================= wooden signpost ================= */
+    var sign = new THREE.Group();
+    sign.position.set(1.95, 0, 0.35);
+    sign.rotation.y = -0.18;
+    if (showSign) group.add(sign);
+    var post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.55, 8), woodMat);
+    post.position.y = 0.775; post.castShadow = true; sign.add(post);
+    var cap = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.14, 8), woodMat);
+    cap.position.y = 1.62; sign.add(cap);
+    function arrowBoard(dirSign, y) {
+      var s = new THREE.Shape();
+      var L = 0.62, H = 0.13;
+      s.moveTo(0, -H / 2); s.lineTo(L - 0.14, -H / 2); s.lineTo(L, 0);
+      s.lineTo(L - 0.14, H / 2); s.lineTo(0, H / 2); s.closePath();
+      var geo = new THREE.ExtrudeGeometry(s, { depth: 0.035, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008 });
+      var m = new THREE.Mesh(geo, woodMat);
+      m.position.set(dirSign > 0 ? -0.06 : 0.06, y, -0.018);
+      if (dirSign < 0) m.rotation.y = Math.PI;
+      m.castShadow = true;
+      sign.add(m);
+      [-0.02, 0.3].forEach(function (nx) {
+        var nail = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 8),
+          new THREE.MeshStandardMaterial({ color: 0x3a342c, roughness: 0.6, metalness: 0.6 }));
+        nail.rotation.x = Math.PI / 2;
+        nail.position.set(dirSign * (0.06 + Math.abs(nx)), y, 0.032);
+        sign.add(nail);
+      });
+    }
+    arrowBoard(1, 1.34);
+    arrowBoard(-1, 1.12);
+
+    /* ================= mossy ground mound + scatter ================= */
+    var groundGeo = new THREE.CircleGeometry(3.1, 48, 0, Math.PI * 2);
+    groundGeo.rotateX(-Math.PI / 2);
+    var gp = groundGeo.attributes.position;
+    var gcol = [];
+    var mossA = new THREE.Color(0x5a7038), mossB = new THREE.Color(0x86955a),
+        earth = new THREE.Color(0x6b5a40), gtmp = new THREE.Color();
+    for (var gi = 0; gi < gp.count; gi++) {
+      var gx = gp.getX(gi), gz = gp.getZ(gi);
+      var d = Math.sqrt(gx * gx + gz * gz) / 3.1;
+      gp.setY(gi, Math.max(0, 0.16 * (1 - d * d)) + (rand() - 0.5) * 0.03);
+      gtmp.copy(mossA).lerp(mossB, rand()).lerp(earth, Math.max(0, d - 0.55) * 0.9);
+      gcol.push(gtmp.r, gtmp.g, gtmp.b);
+    }
+    groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(gcol, 3));
+    groundGeo.computeVertexNormals();
+    var outer = new THREE.Mesh(new THREE.CircleGeometry(11, 40),
+      new THREE.MeshStandardMaterial({ color: 0xa9b394, roughness: 1 }));
+    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02;
+    outer.receiveShadow = true; if (showMound) group.add(outer);
+    var ground = new THREE.Mesh(groundGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    ground.receiveShadow = true;
+    if (showMound) group.add(ground);
+
+    /* stones (instanced dodecahedra, squashed) */
+    var nStones = 42;
+    var stones = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.11, 0), stoneDark, nStones);
+    for (var si2 = 0; si2 < nStones; si2++) {
+      var a = rand() * Math.PI * 2, rr = 0.5 + rand() * 2.4;
+      dummy.position.set(Math.cos(a) * rr, 0.03, Math.sin(a) * rr * 0.8);
+      dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
+      dummy.scale.set(0.6 + rand() * 1.3, 0.35 + rand() * 0.5, 0.6 + rand() * 1.1);
+      dummy.updateMatrix(); stones.setMatrixAt(si2, dummy.matrix);
+    }
+    stones.castShadow = true; stones.receiveShadow = true;
+    if (showScatter) group.add(stones);
+
+    /* fallen dry leaves (instanced, tan/green) */
+    var nLitter = 260;
+    var litter = new THREE.InstancedMesh(leafGeo,
+      new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide }), nLitter);
+    var litterCols = [0xc9b078, 0xb39b5e, 0x8a9a52, 0xd8c48e].map(function (c) { return new THREE.Color(c); });
+    for (var li2 = 0; li2 < nLitter; li2++) {
+      var a2 = rand() * Math.PI * 2, rr2 = Math.sqrt(rand()) * 2.9;
+      dummy.position.set(Math.cos(a2) * rr2, 0.05 + rand() * 0.05, Math.sin(a2) * rr2 * 0.82);
+      dummy.rotation.set(-Math.PI / 2 + (rand() - 0.5) * 0.7, 0, rand() * Math.PI * 2);
+      dummy.scale.setScalar(0.22 + rand() * 0.22);
+      dummy.updateMatrix(); litter.setMatrixAt(li2, dummy.matrix);
+      litter.setColorAt(li2, litterCols[Math.floor(rand() * litterCols.length)]);
+    }
+    litter.receiveShadow = true;
+    if (showScatter) group.add(litter);
+
+    /* ferns / small plants at base */
+    var fernSpots = [[-1.9, 0.7], [-0.3, 0.75], [0.35, 0.55], [1.55, 0.8], [2.3, 0.15], [-2.2, -0.2]];
+    var fernLeaves = [];
+    fernSpots.forEach(function (sp) {
+      for (var f = 0; f < 26; f++)
+        fernLeaves.push({ x: sp[0] + (rand() - 0.5) * 0.25, z: sp[1] + (rand() - 0.5) * 0.25,
+          ry: rand() * Math.PI * 2, rz: 0.55 + rand() * 0.7, s: 0.3 + rand() * 0.28 });
+    });
+    var ferns = new THREE.InstancedMesh(leafGeo, leafMat, fernLeaves.length);
+    fernLeaves.forEach(function (L, i) {
+      dummy.position.set(L.x, 0.06, L.z);
+      dummy.rotation.set(0, L.ry, 0); dummy.rotateZ(L.rz);
+      dummy.scale.setScalar(L.s); dummy.updateMatrix();
+      ferns.setMatrixAt(i, dummy.matrix);
+    });
+    ferns.castShadow = true;
+    if (showScatter) group.add(ferns);
+
+    /* low mist sprites */
+    var mistTex = canvasTex(THREE, 128, 64, function (g, w, h) {
+      var gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, "rgba(235,242,238,0.55)");
+      gr.addColorStop(1, "rgba(235,242,238,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    var mists = [];
+    for (var mi = 0; mi < 7; mi++) {
+      var sp2 = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: mistTex, transparent: true, opacity: 0.35, depthWrite: false }));
+      sp2.position.set(-2.4 + rand() * 4.8, 0.35 + rand() * 0.7, -0.9 + rand() * 1.1);
+      sp2.scale.set(2.6 + rand() * 2, 0.8 + rand() * 0.6, 1);
+      sp2.userData.speed = 0.05 + rand() * 0.08;
+      if (showMist) group.add(sp2); mists.push(sp2);
+    }
+
+    function update(t) {
+      pivots.forEach(function (p) {
+        var ph = p.userData.phase;
+        p.rotation.z = Math.sin(t * 0.9 + ph) * 0.016 + Math.sin(t * 2.3 + ph * 2) * 0.005;
+        p.rotation.x = Math.cos(t * 0.7 + ph) * 0.011;
+      });
+      if (showLantern) {
+        glow.intensity = 6 + Math.sin(t * 11) * 0.7 + Math.sin(t * 23.7) * 0.5;
+        core.material.emissiveIntensity = 2.4 + Math.sin(t * 11) * 0.35;
+      }
+      mists.forEach(function (m, i) {
+        m.position.x += Math.sin(t * 0.12 + i * 2.1) * 0.0009 + m.userData.speed * 0.002;
+        if (m.position.x > 3.2) m.position.x = -3.2;
+      });
+    }
+    return { group: group, update: update, pivots: pivots, lanternGlow: glow };
+  }
+
+  global.BambooStage = { create: create };
+})(typeof window !== "undefined" ? window : this);
+
+/* ================= 場景 builder（場景池） =================
+   每個場景一個 builder：把所有裝飾物建進 root 群組，applyStage 切換時
+   整組移除並釋放 geometry/material/貼圖，素材走 AssetCache 快取。
+   banners/lanternLights/motes 是目前場景的動態裝飾，主迴圈直接讀。 */
+var banners=[],lanternLights=[];
+var stageRoot=null,currentStageId=null,stageSkyToken=0,stageSkyCache={};
+var stageFx={moteGeo:null,moteCount:0,reflectMats:[],updates:[]};
 function softSprite(){
   var c=document.createElement("canvas");c.width=c.height=64;
   var g=c.getContext("2d");var gr=g.createRadialGradient(32,32,0,32,32,32);
@@ -306,9 +782,308 @@ function softSprite(){
   return new THREE.CanvasTexture(c);
 }
 var spriteTex=softSprite();
-var motes=new THREE.Points(moteGeo,new THREE.PointsMaterial({size:0.055,map:spriteTex,transparent:true,
-  opacity:0.5,color:0xffd9b0,depthWrite:false,blending:THREE.AdditiveBlending}));
-motes.visible=!SOFTWARE_GL;scene.add(motes);
+function box(w,h,d,mat,x,y,z,parent){
+  var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;
+  (parent||scene).add(m);return m;
+}
+function bannerTexture(ch,bg,fg){
+  var c=document.createElement("canvas");c.width=128;c.height=384;
+  var g=c.getContext("2d");g.fillStyle=bg;g.fillRect(0,0,128,384);
+  g.strokeStyle=fg;g.lineWidth=5;g.strokeRect(9,9,110,366);
+  g.fillStyle=fg;g.font="900 84px 'Songti TC','PMingLiU',serif";g.textAlign="center";g.textBaseline="middle";
+  g.fillText(ch,64,192);
+  var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+/* 天氣粒子（浮塵/雪/雨絲等）：顏色/大小/濃度由場景 weather 決定 */
+function buildWeatherParticles(stage,root){
+  var w=stage.weather||{};
+  stageFx.moteGeo=null;stageFx.moteCount=0;
+  if(!w.type||w.type==="none")return;
+  var count=QUALITY==="desktop"?300:175;
+  var geo=new THREE.BufferGeometry();
+  var pos=new Float32Array(count*3);
+  for(var i=0;i<count;i++){
+    pos[i*3]=rand(-11,11);pos[i*3+1]=rand(0.2,5.5);pos[i*3+2]=rand(-5,4);
+  }
+  geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
+  var pts=new THREE.Points(geo,new THREE.PointsMaterial({size:w.moteSize||0.055,map:spriteTex,
+    transparent:true,opacity:w.moteOpacity==null?0.5:w.moteOpacity,
+    color:w.moteColor||0xffd9b0,depthWrite:false,blending:THREE.AdditiveBlending}));
+  pts.visible=!SOFTWARE_GL;root.add(pts);
+  stageFx.moteGeo=geo;stageFx.moteCount=count;
+}
+function buildDuskCity(stage,root){
+  banners=[];lanternLights=[];
+  var tx=stage.textures;
+  var cobble=pbrSet(tx.ground,13,9);
+  var stone=pbrSet(tx.wall,2.6,1.1);
+  var stoneSide=pbrSet(tx.wall,2.2,1);
+  var wood=pbrSet(tx.platform,5,3);
+  var groundMat=stdMat(cobble,0.48,{envMapIntensity:1.05});
+  var ground=new THREE.Mesh(new THREE.PlaneGeometry(46,30),groundMat);
+  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;root.add(ground);
+  var platformMat=stdMat(wood,0.32,{envMapIntensity:1.3}); /* 木台面反光 */
+  var platform=box(16.4,0.22,5.6,platformMat,0,0.11,0,root);
+  stageFx.reflectMats=[
+    {mat:groundMat,env:1.05,rough:0.48},
+    {mat:platformMat,env:1.3,rough:0.32}];
+  platform.castShadow=false;
+  var platEdgeMat=new THREE.MeshStandardMaterial({color:0x4a3524,roughness:0.85});
+  box(16.4,0.1,0.18,platEdgeMat,0,0.24,2.8,root);box(16.4,0.1,0.18,platEdgeMat,0,0.24,-2.8,root);
+  var wallMat=stdMat(stone,0.95);
+  box(15,5.4,0.7,wallMat,-8.6,2.7,-6.2,root);
+  box(15,5.4,0.7,wallMat,8.6,2.7,-6.2,root);
+  box(4.4,1.7,0.7,wallMat,0,4.55,-6.2,root);
+  box(0.5,3.8,0.9,wallMat,-1.95,1.9,-6.2,root);
+  box(0.5,3.8,0.9,wallMat,1.95,1.9,-6.2,root);
+  var doorMat=stdMat(pbrSet(tx.door,1.4,1.6),0.88,{color:0x9a7a5c});
+  box(1.68,3.7,0.14,doorMat,-0.86,1.85,-6.45,root);
+  box(1.68,3.7,0.14,doorMat,0.86,1.85,-6.45,root);
+  var studMat=new THREE.MeshStandardMaterial({color:0x2c2620,roughness:0.5,metalness:0.8});
+  for(var dxi=-1;dxi<=1;dxi+=2)for(var dyi=0;dyi<4;dyi++)for(var dzi=0;dzi<3;dzi++){
+    var stud=new THREE.Mesh(new THREE.SphereGeometry(0.045,8,6),studMat);
+    stud.position.set(dxi*0.86+(dzi-1)*0.5,0.55+dyi*0.85,-6.36);root.add(stud);
+  }
+  var capMat=new THREE.MeshStandardMaterial({color:0x35313c,roughness:0.9});
+  box(31.5,0.34,1.15,capMat,0,5.57,-6.2,root);
+  var sideMat=stdMat(stoneSide,0.95);
+  box(0.7,4.4,13,sideMat,-11.5,2.2,-1,root);box(0.7,4.4,13,sideMat,11.5,2.2,-1,root);
+  box(1.1,0.3,13,capMat,-11.5,4.55,-1,root);box(1.1,0.3,13,capMat,11.5,4.55,-1,root);
+  var roofMat=new THREE.MeshStandardMaterial({color:0x2c2733,roughness:1});
+  var houseMat=new THREE.MeshStandardMaterial({color:0x3d3542,roughness:1});
+  function rooftop(x,z,w,h){
+    var g=new THREE.Group();g.position.set(x,0,z);
+    var body=new THREE.Mesh(new THREE.BoxGeometry(w,h,w*0.8),houseMat);body.position.y=h/2;g.add(body);
+    var roof=new THREE.Mesh(new THREE.ConeGeometry(w*0.78,h*0.42,4),roofMat);
+    roof.position.y=h+h*0.21;roof.rotation.y=Math.PI/4;roof.scale.z=0.72;g.add(roof);
+    root.add(g);
+  }
+  rooftop(-13,-13,6,4.6);rooftop(-5.5,-15,7,5.6);rooftop(3,-14,6,4.2);
+  rooftop(10.5,-13.5,7,5.2);rooftop(16,-12,5,3.8);rooftop(-18,-11,5,3.6);
+  var pillarMat=stdMat(pbrSet(tx.pillar,1,3),0.85);
+  function pillar(x,ch,bg){
+    var pp=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.2,5.6,12),pillarMat);
+    pp.position.set(x,2.8,-4.4);pp.castShadow=true;pp.receiveShadow=true;root.add(pp);
+    box(1.15,0.14,0.14,platEdgeMat,x,5.35,-4.4,root);
+    var cloth=new THREE.Mesh(new THREE.PlaneGeometry(0.92,2.7,1,8),
+      new THREE.MeshStandardMaterial({map:bannerTexture(ch,bg,"#e8c476"),roughness:0.92,side:THREE.DoubleSide}));
+    cloth.position.set(x,3.95,-4.38);cloth.castShadow=true;root.add(cloth);
+    banners.push(cloth);
+  }
+  var decor=stage.decor||{};
+  var bannerDefs=decor.banners||[["劍","#123f42"],["俠","#5e1a1e"]];
+  pillar(-5.6,bannerDefs[0][0],bannerDefs[0][1]);
+  pillar(5.6,bannerDefs[1][0],bannerDefs[1][1]);
+  function lantern(x,z,withLight){
+    var g=new THREE.Group();g.position.set(x,0,z);
+    var sm=new THREE.MeshStandardMaterial({color:0x6b6670,roughness:0.95});
+    var base=new THREE.Mesh(new THREE.CylinderGeometry(0.34,0.42,0.3,8),sm);base.position.y=0.15;g.add(base);
+    var post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.16,1.05,8),sm);post.position.y=0.8;g.add(post);
+    var glowMat=new THREE.MeshStandardMaterial({color:0xffc98a,emissive:decor.lanternGlow||0xff9a3c,emissiveIntensity:2.6,roughness:0.6});
+    var lamp=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.42,0.46),glowMat);lamp.position.y=1.55;g.add(lamp);
+    var cap=new THREE.Mesh(new THREE.ConeGeometry(0.52,0.34,4),sm);cap.position.y=1.93;cap.rotation.y=Math.PI/4;g.add(cap);
+    g.traverse(function(o){if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    root.add(g);
+    if(withLight){
+      var pl=new THREE.PointLight(decor.lantern||0xff9a4a,11,9.5,1.8);
+      pl.position.set(x,1.6,z+0.3);root.add(pl);
+      lanternLights.push({light:pl,base:11,seed:Math.random()*10});
+    }
+  }
+  lantern(-7.6,-3.1,true);lantern(7.6,-3.1,true);lantern(-7.6,3.4,false);lantern(7.6,3.4,false);
+  /* 氛圍：地面薄霧片（遠景霧之外再疊一層貼地霧）＋太陽/月亮光暈 */
+  if(decor.groundFog){
+    var fogTex=(function(){
+      var c=document.createElement("canvas");c.width=4;c.height=128;
+      var g=c.getContext("2d"),gr=g.createLinearGradient(0,0,0,128);
+      gr.addColorStop(0,"rgba(255,255,255,0)");
+      gr.addColorStop(0.55,"rgba(255,255,255,.55)");
+      gr.addColorStop(1,"rgba(255,255,255,0)");
+      g.fillStyle=gr;g.fillRect(0,0,4,128);
+      return new THREE.CanvasTexture(c);
+    })();
+    [[-3.6,1.5,1],[0.6,1.1,0.7],[2.9,0.8,0.45]].forEach(function(cfg){
+      var fogPlane=new THREE.Mesh(new THREE.PlaneGeometry(30,cfg[1]),
+        new THREE.MeshBasicMaterial({map:fogTex,color:decor.groundFog.color,
+          transparent:true,opacity:decor.groundFog.opacity*cfg[2],
+          depthWrite:false,side:THREE.DoubleSide}));
+      fogPlane.position.set(0,cfg[1]/2,cfg[0]);fogPlane.renderOrder=2;
+      root.add(fogPlane);
+    });
+  }
+  if(decor.celestial){
+    var cel=decor.celestial;
+    var glow=new THREE.Sprite(new THREE.SpriteMaterial({map:spriteTex,color:cel.color,
+      transparent:true,opacity:cel.opacity==null?0.55:cel.opacity,
+      depthWrite:false,blending:THREE.AdditiveBlending}));
+    glow.position.set(cel.pos[0],cel.pos[1],cel.pos[2]);
+    glow.scale.set(cel.scale,cel.scale,1);
+    root.add(glow);
+    if(cel.type==="moon"){
+      var moon=new THREE.Sprite(new THREE.SpriteMaterial({map:spriteTex,color:0xffffff,
+        transparent:true,opacity:0.95,depthWrite:false}));
+      moon.position.copy(glow.position);
+      moon.scale.set(cel.scale*0.22,cel.scale*0.22,1);
+      root.add(moon);
+    }
+  }
+  buildWeatherParticles(stage,root);
+}
+function buildBambooDawn(stage,root){
+  banners=[];lanternLights=[];
+  var tx=stage.textures;
+  var groundMat=stdMat(pbrSet(tx.ground,20,14),0.85,{color:0x6d8a5f,envMapIntensity:0.45});
+  var ground=new THREE.Mesh(new THREE.PlaneGeometry(46,30),groundMat);
+  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;root.add(ground);
+  var platformMat=stdMat(pbrSet(tx.platform,6,2),0.55,{color:0x93a789,envMapIntensity:0.8});
+  var platform=box(16.4,0.22,5.6,platformMat,0,0.11,0,root);
+  platform.castShadow=false;
+  stageFx.reflectMats=[
+    {mat:groundMat,env:0.45,rough:0.85},
+    {mat:platformMat,env:0.8,rough:0.55}];
+  var edgeMat=new THREE.MeshStandardMaterial({color:0x4c5a3e,roughness:0.9});
+  box(16.4,0.1,0.18,edgeMat,0,0.24,2.8,root);
+  box(16.4,0.1,0.18,edgeMat,0,0.24,-2.8,root);
+  /* 竹叢佈置：背景一排＋兩側＋前景角落框景，不擋戰鬥動線與鏡頭；
+     石燈籠兩座（左右各一）、木路牌一座，其餘叢只留竹子 */
+  function cluster(x,z,scale,seed,opts,rotY){
+    opts=opts||{};
+    opts.seed=seed;
+    var inst=BambooStage.create(THREE,opts);
+    inst.group.position.set(x,0,z);
+    inst.group.scale.setScalar(scale);
+    if(rotY)inst.group.rotation.y=rotY;
+    root.add(inst.group);
+    stageFx.updates.push(inst.update);
+    return inst;
+  }
+  var lite={lantern:false,sign:false,mound:false,scatter:true,mist:false,stalkCount:6,segH:0.85};
+  [[-11.5,-5.6,1.35,11],[-7.6,-5.2,1.2,23],[-3.8,-5.8,1.45,37],
+   [0.2,-6.2,1.3,41],[4.2,-5.6,1.4,53],[8.2,-5.2,1.2,67],[12,-5.8,1.35,71]
+  ].forEach(function(c){cluster(c[0],c[1],c[2],c[3],Object.assign({},lite));});
+  cluster(-10.9,-1.6,1.05,83,Object.assign({},lite));
+  cluster(10.9,-1.6,1.05,97,Object.assign({},lite),Math.PI);
+  cluster(-11.6,3.4,0.85,103,Object.assign({},lite,{scatter:false}));
+  cluster(11.6,3.4,0.85,109,Object.assign({},lite,{scatter:false}),Math.PI);
+  /* 石燈籠兩座：完整叢（含燈籠）左右各一，右邊轉向對稱 */
+  var lampL=cluster(-6.9,-3.5,0.95,7,{sign:false,mound:false,mist:true});
+  var lampR=cluster(6.9,-3.5,0.95,19,{sign:false,mound:false,mist:true},Math.PI);
+  [lampL,lampR].forEach(function(inst){
+    if(inst.lanternGlow)lanternLights.push({light:inst.lanternGlow,base:6,seed:Math.random()*10});
+  });
+  /* 木路牌一座（左後方小叢） */
+  cluster(-5.2,-4.3,0.75,29,{lantern:false,mound:false,mist:false,stalkCount:5,segH:0.85});
+  /* 氛圍：晨霧片＋柔和日暈（與古城共用 decor 設定格式） */
+  var decor=stage.decor||{};
+  if(decor.groundFog){
+    var fogTex=(function(){
+      var c=document.createElement("canvas");c.width=4;c.height=128;
+      var g=c.getContext("2d"),gr=g.createLinearGradient(0,0,0,128);
+      gr.addColorStop(0,"rgba(255,255,255,0)");
+      gr.addColorStop(0.55,"rgba(255,255,255,.55)");
+      gr.addColorStop(1,"rgba(255,255,255,0)");
+      g.fillStyle=gr;g.fillRect(0,0,4,128);
+      return new THREE.CanvasTexture(c);
+    })();
+    [[-3.8,1.7,1],[0.4,1.2,0.75],[3,0.9,0.5]].forEach(function(cfg){
+      var fogPlane=new THREE.Mesh(new THREE.PlaneGeometry(32,cfg[1]),
+        new THREE.MeshBasicMaterial({map:fogTex,color:decor.groundFog.color,
+          transparent:true,opacity:decor.groundFog.opacity*cfg[2],
+          depthWrite:false,side:THREE.DoubleSide}));
+      fogPlane.position.set(0,cfg[1]/2,cfg[0]);fogPlane.renderOrder=2;
+      root.add(fogPlane);
+    });
+  }
+  if(decor.celestial){
+    var cel=decor.celestial;
+    var glow=new THREE.Sprite(new THREE.SpriteMaterial({map:spriteTex,color:cel.color,
+      transparent:true,opacity:cel.opacity==null?0.45:cel.opacity,
+      depthWrite:false,blending:THREE.AdditiveBlending}));
+    glow.position.set(cel.pos[0],cel.pos[1],cel.pos[2]);
+    glow.scale.set(cel.scale,cel.scale,1);
+    root.add(glow);
+  }
+  buildWeatherParticles(stage,root);
+}
+var STAGE_BUILDERS={duskCity:buildDuskCity,bambooDawn:buildBambooDawn};
+function disposeStageRoot(root){
+  if(!root)return;
+  root.traverse(function(o){
+    if(o.isInstancedMesh&&o.dispose)o.dispose();
+    if(o.geometry)o.geometry.dispose();
+    var mats=Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
+    mats.forEach(function(m){
+      /* PBR 貼圖是 texCache 共用克隆，只釋放材質本身與場景專屬 canvas 貼圖 */
+      if(m.map&&m.map.isCanvasTexture)m.map.dispose();
+      m.dispose();
+    });
+  });
+  scene.remove(root);
+}
+function applyStageSky(stage,token){
+  if(stage.sky){
+    var cached=stageSkyCache[stage.sky];
+    if(cached){
+      scene.background=cached.tex;scene.environment=cached.env;
+      if("backgroundIntensity" in scene)scene.backgroundIntensity=stage.bgIntensity==null?0.74:stage.bgIntensity;
+      return;
+    }
+    var load=window.AssetCache?AssetCache.buffer(stage.sky)
+      :fetch(stage.sky).then(function(r){return r.arrayBuffer();});
+    load.then(function(buf){
+      var tex=parseHDR(buf);
+      var env=pmrem.fromEquirectangular(tex).texture;
+      stageSkyCache[stage.sky]={tex:tex,env:env};
+      if(token!==stageSkyToken)return; /* 已切到別的場景 */
+      scene.background=tex;scene.environment=env;
+      if("backgroundIntensity" in scene)scene.backgroundIntensity=stage.bgIntensity==null?0.74:stage.bgIntensity;
+    }).catch(function(){});
+  }else if(stage.skyGradient){
+    var c=document.createElement("canvas");c.width=4;c.height=512;
+    var g=c.getContext("2d"),gr=g.createLinearGradient(0,0,0,512);
+    stage.skyGradient.forEach(function(col,i){
+      gr.addColorStop(i/Math.max(1,stage.skyGradient.length-1),col);
+    });
+    g.fillStyle=gr;g.fillRect(0,0,4,512);
+    var gt=new THREE.CanvasTexture(c);
+    gt.mapping=THREE.EquirectangularReflectionMapping;
+    gt.colorSpace=THREE.SRGBColorSpace;
+    scene.background=gt;
+    if("backgroundIntensity" in scene)scene.backgroundIntensity=1;
+  }
+}
+function applyStage(id){
+  var stage=stageById(sanitizeStageId(id));
+  if(currentStageId===stage.id&&stageRoot)return stage;
+  disposeStageRoot(stageRoot);
+  currentStageId=stage.id;
+  var token=++stageSkyToken;
+  scene.fog=new THREE.FogExp2(stage.fog.color,stage.fog.density);
+  renderer.toneMappingExposure=stage.exposure==null?1.38:stage.exposure;
+  if("environmentIntensity" in scene)scene.environmentIntensity=stage.envIntensity==null?1:stage.envIntensity;
+  sun.color.setHex(stage.sun.color);sun.intensity=stage.sun.intensity;
+  sun.position.set(stage.sun.pos[0],stage.sun.pos[1],stage.sun.pos[2]);
+  hemi.color.setHex(stage.hemi.sky);hemi.groundColor.setHex(stage.hemi.ground);
+  hemi.intensity=stage.hemi.intensity;
+  rim.color.setHex(stage.rim.color);rim.intensity=stage.rim.intensity;
+  rim.position.set(stage.rim.pos[0],stage.rim.pos[1],stage.rim.pos[2]);
+  applyStageSky(stage,token);
+  stageFx.updates=[];
+  stageRoot=new THREE.Group();scene.add(stageRoot);
+  var builder=STAGE_BUILDERS[stage.build]||buildDuskCity;
+  builder(stage,stageRoot);
+  /* 落葉天氣顏色跟著場景走（leafPool 在後面建立，首次呼叫時還不存在） */
+  if(typeof leafPool!=="undefined"&&Array.isArray(leafPool)){
+    var cols=(stage.weather&&stage.weather.leafColors)||[];
+    leafPool.forEach(function(L,i){
+      L.mesh.visible=cols.length>0;
+      if(cols.length)L.mesh.material.color.setHex(cols[i%cols.length]);
+    });
+  }
+  return stage;
+}
+applyStage(STAGES[0].id);
 
 /* ================= Characters: real skinned GLB models =================
    青衫客 = AI-generated model (Hunyuan3D-2.1) in teal robe,
@@ -336,9 +1111,9 @@ function gripTexture(colorCss){
 }
 function buildSword(cfg){
   var group=new THREE.Group();
-  var steel=new THREE.MeshPhysicalMaterial({color:0xf4f9ff,roughness:0.12,metalness:1.0,
-    envMapIntensity:2.1,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.24});
-  var gold=new THREE.MeshStandardMaterial({color:0xc9a24d,roughness:0.32,metalness:0.9,envMapIntensity:1.3});
+  var steel=new THREE.MeshPhysicalMaterial({color:0xf4f9ff,roughness:0.08,metalness:1.0,
+    envMapIntensity:2.6,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.24});
+  var gold=new THREE.MeshStandardMaterial({color:0xc9a24d,roughness:0.26,metalness:0.95,envMapIntensity:1.7});
   var shape=new THREE.Shape();
   shape.moveTo(-0.036,0);shape.lineTo(0.036,0);shape.lineTo(0.018,0.86);
   shape.lineTo(0,0.99);shape.lineTo(-0.018,0.86);shape.closePath();
@@ -346,7 +1121,7 @@ function buildSword(cfg){
     {depth:0.007,bevelEnabled:true,bevelThickness:0.0035,bevelSize:0.0035,bevelSegments:2}),steel);
   blade.position.set(0,0.135,-0.0035);blade.castShadow=true;group.add(blade);
   var fuller=new THREE.Mesh(new THREE.BoxGeometry(0.008,0.76,0.015),
-    new THREE.MeshStandardMaterial({color:0x8fa8bc,roughness:0.28,metalness:1,envMapIntensity:1.2}));
+    new THREE.MeshStandardMaterial({color:0x8fa8bc,roughness:0.2,metalness:1,envMapIntensity:1.6}));
   fuller.position.set(0,0.53,0);group.add(fuller);
   var edgeGlow=new THREE.Mesh(new THREE.BoxGeometry(0.007,0.84,0.007),
     new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:1}));
@@ -407,6 +1182,8 @@ function desiredClip(f){
          (root rotation in updateFighterVisual) over an airborne pose */
       if(f.rollBack)return {name:"jump",loop:false,fade:0.06,ts:dur("jump")/0.55};
       return {name:"dodge",loop:false,fade:0.07,ts:dur("dodge")/0.55};
+    case "rollRecover":
+      return {name:"land",loop:false,fade:0.06,ts:dur("land")/0.3};
     case "jump": return {name:"jump",loop:true,fade:0.16,ts:1};
     case "down": return {name:"down",loop:false,fade:0.06,ts:dur("down")/0.9};
     case "ko": return {name:"ko",loop:false,fade:0.08,ts:dur("ko")/2.5};
@@ -422,32 +1199,78 @@ function desiredClip(f){
       return {name:"idle",loop:true,fade:0.18,ts:1};
   }
 }
+function refreshModelsReady(){
+  if(typeof fighters==="undefined")return;
+  modelsReady=fighters.filter(function(f){
+    return f.modelScene&&f.loadedCharId===f.cfg.charId;
+  }).length;
+  var note=document.getElementById("loadNote");
+  if(modelsReady>=2){
+    if(note)note.style.display="none";
+    ["btnAI","btnNet"].forEach(function(id){
+      var el=document.getElementById(id);if(el)el.disabled=false;
+    });
+  }else if(note){
+    note.style.display="";
+    note.textContent="角色載入中… "+modelsReady+"/2";
+  }
+}
+function disposeFighterModel(f){
+  if(f.mixer){try{f.mixer.stopAllAction();}catch(e){}f.mixer=null;}
+  if(f.ghostPool)f.ghostPool.forEach(function(g){
+    g.meshes.forEach(function(m){scene.remove(m);});
+    g.mat.dispose();
+  });
+  f.ghostPool=[];f.ghostCursor=0;
+  if(f.modelScene){
+    f.modelScene.traverse(function(o){
+      if(o.geometry)o.geometry.dispose();
+      var mats=Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
+      mats.forEach(function(m){
+        if(m.map&&m.map.isCanvasTexture)m.map.dispose();
+        m.dispose();
+      });
+    });
+    f.modelRoot.remove(f.modelScene);
+    f.modelScene=null;
+  }
+  f.sword=null;f.mats=[];f.actions={};f.clipDur={};
+  f.currentAction=null;f.currentClip="";f.clipKey="";f.loadedCharId=null;
+}
 function loadFighterModel(f){
+  var cfg=f.cfg,charId=cfg.charId;
+  var token=(f.modelToken=(f.modelToken||0)+1);
+  f.loadingCharId=charId;
   var loader=new THREE.GLTFLoader();
   /* models are meshopt-compressed (EXT_meshopt_compression) + 1K WebP textures */
   if(window.MeshoptDecoder&&loader.setMeshoptDecoder)loader.setMeshoptDecoder(window.MeshoptDecoder);
   var triedDirect=false;
   function attemptLoad(u){
+    if(token!==f.modelToken)return; /* 已換角，舊載入作廢 */
     loader.load(u,onModel,function(ev){
+      if(token!==f.modelToken)return;
       if(ev&&ev.total>0&&modelsReady<2){
         var n=document.getElementById("loadNote");
-        if(n)n.textContent="角色載入中… "+modelsReady+"/2（"+f.name+" "+Math.round(ev.loaded/ev.total*100)+"%）";
+        if(n)n.textContent="角色載入中… "+modelsReady+"/2（"+cfg.name+" "+Math.round(ev.loaded/ev.total*100)+"%）";
       }
     },function(err){
-      if(!triedDirect&&u!==f.cfg.model){triedDirect=true;attemptLoad(f.cfg.model);return;}
+      if(token!==f.modelToken)return;
+      if(!triedDirect&&u!==cfg.model){triedDirect=true;attemptLoad(cfg.model);return;}
       modelsFailed=true;
       var note=document.getElementById("loadNote");
       if(note)note.textContent="角色模型載入失敗，請點「重新載入素材」或重新整理頁面再試。";
-      showErr("角色模型載入失敗："+f.cfg.model);
+      showErr("角色模型載入失敗："+cfg.model);
       if(window.console)console.error(err);
     });
   }
-  if(window.AssetCache)AssetCache.url(f.cfg.model).then(attemptLoad);
-  else attemptLoad(f.cfg.model);
+  if(window.AssetCache)AssetCache.url(cfg.model).then(attemptLoad);
+  else attemptLoad(cfg.model);
   function onModel(gltf){
+    if(token!==f.modelToken)return; /* 換角後舊模型回來了，丟棄 */
+    disposeFighterModel(f);
     var model=gltf.scene;
-    model.scale.setScalar(f.cfg.modelScale);
-    if(f.cfg.modelY)model.position.y=f.cfg.modelY;
+    model.scale.setScalar(cfg.modelScale);
+    if(cfg.modelY)model.position.y=cfg.modelY;
     f.mats=[];
     model.traverse(function(o){
       if(o.isMesh){
@@ -455,7 +1278,14 @@ function loadFighterModel(f){
         var mats=Array.isArray(o.material)?o.material:[o.material];
         mats.forEach(function(m){
           if(m&&f.mats.indexOf(m)<0){
-            if("envMapIntensity" in m)m.envMapIntensity=0.55;
+            if("envMapIntensity" in m)m.envMapIntensity=0.82;
+            if(m.map)m.map.anisotropy=Math.min(gfxTier().aniso,
+              renderer.capabilities.getMaxAnisotropy());
+            if(typeof m.roughness==="number"&&m.roughness>0.85)m.roughness=0.78;
+            if(m.isMeshPhysicalMaterial){ /* 布料 sheen */
+              m.sheen=0.35;m.sheenRoughness=0.6;
+              if(m.sheenColor)m.sheenColor.setHex(0xffe9c4);
+            }
             if(m.emissive){
               m.userData.baseEmissive=m.emissive.getHex();
               m.userData.baseEmissiveI=m.emissiveIntensity;
@@ -469,6 +1299,7 @@ function loadFighterModel(f){
     });
     f.modelRoot.add(model);
     f.modelScene=model;
+    f.loadedCharId=charId;
     var hand=null;
     model.traverse(function(o){if(o.name&&/RightHand$/.test(o.name))hand=o;});
     if(hand){
@@ -478,15 +1309,15 @@ function loadFighterModel(f){
          is mounted on RightHand, aligned with the baked-in blade's measured
          direction (cfg.swordDir, hand-local centimetre space) so it covers
          the sliver and the trail anchors follow the new blade. */
-      var sword=buildSword(f.cfg);
+      var sword=buildSword(cfg);
       sword.group.scale.setScalar(100); /* hand bone space is centimetres */
-      if(f.cfg.swordDir){
-        var dir=new THREE.Vector3(f.cfg.swordDir[0],f.cfg.swordDir[1],f.cfg.swordDir[2]).normalize();
+      if(cfg.swordDir){
+        var dir=new THREE.Vector3(cfg.swordDir[0],cfg.swordDir[1],cfg.swordDir[2]).normalize();
         sword.group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir);
-        sword.group.position.set(f.cfg.swordPos[0],f.cfg.swordPos[1],f.cfg.swordPos[2]);
+        sword.group.position.set(cfg.swordPos[0],cfg.swordPos[1],cfg.swordPos[2]);
       }else{
         sword.group.position.set(0,6.5,0);
-        sword.group.rotation.set(f.cfg.swordRot[0],f.cfg.swordRot[1],f.cfg.swordRot[2]);
+        sword.group.rotation.set(cfg.swordRot[0],cfg.swordRot[1],cfg.swordRot[2]);
       }
       hand.add(sword.group);
       f.sword=sword;
@@ -497,7 +1328,7 @@ function loadFighterModel(f){
     var skinned=[];
     model.traverse(function(o){if(o.isSkinnedMesh)skinned.push(o);});
     for(var gi=0;gi<6;gi++){
-      var gmat=new THREE.MeshBasicMaterial({color:f.cfg.trail,transparent:true,opacity:0,
+      var gmat=new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:0,
         depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
       var gmeshes=skinned.map(function(m){
         var c=m.clone();c.material=gmat;c.castShadow=false;c.receiveShadow=false;
@@ -513,16 +1344,7 @@ function loadFighterModel(f){
     });
     f.clipKey="";
     playClip(f,"idle",{fade:0.05,loop:true,restart:true});
-    modelsReady++;
-    var note=document.getElementById("loadNote");
-    if(modelsReady>=2){
-      if(note)note.style.display="none";
-      ["btnAI","btnNet"].forEach(function(id){
-        var el=document.getElementById(id);if(el)el.disabled=false;
-      });
-    }else if(note){
-      note.textContent="角色載入中… "+modelsReady+"/2";
-    }
+    refreshModelsReady();
   }
 }
 
@@ -877,7 +1699,7 @@ function updateHitFlashes(dt){
 var leafPool=[];
 if(!reducedMotion){
   var leafColors=[0xd98a3c,0xc25e2e,0xe8b45a,0xa8432a];
-  for(var lfi=0;lfi<(QUALITY==="desktop"?36:20);lfi++){
+  for(var lfi=0;lfi<(QUALITY==="desktop"?42:28);lfi++){
     var leaf=new THREE.Mesh(new THREE.PlaneGeometry(0.09,0.13),
       new THREE.MeshBasicMaterial({color:leafColors[lfi%4],transparent:true,opacity:0.88,
         side:THREE.DoubleSide,depthWrite:false}));
@@ -941,7 +1763,7 @@ function impactFeedback(dir,dmg){
 }
 
 /* ================= Audio (synthesized) ================= */
-var AC=null,masterGain=null,sfxGain=null,musicGain=null,muted=false;
+var AC=null,masterGain=null,sfxGain=null,musicGain=null,bgmGain=null,muted=false;
 var reverbIn=null;
 function makeImpulse(dur,decay){
   var sr=AC.sampleRate,n=Math.floor(sr*dur),buf=AC.createBuffer(2,n,sr);
@@ -982,12 +1804,15 @@ function ensureAudio(){
       var sfxSend=AC.createGain();sfxSend.gain.value=0.16;
       sfxGain.connect(sfxSend);sfxSend.connect(reverbIn);
       musicGain=AC.createGain();musicGain.gain.value=0;musicGain.connect(masterGain);
+      /* BGM 音檔走自己的匯流排直達 master（不送殘響，製作時已處理空間感；
+         靜音開關在 master，BGM 與音效共用並記住） */
+      bgmGain=AC.createGain();bgmGain.gain.value=1;bgmGain.connect(masterGain);
       var musSend=AC.createGain();musSend.gain.value=0.55;
       musicGain.connect(musSend);musSend.connect(reverbIn);
     }catch(e){}
   }
   if(AC&&AC.state==="suspended"){try{var rp=AC.resume();if(rp&&rp.catch)rp.catch(function(){});}catch(e){}}
-  if(AC)startMusic();
+  if(AC)updateBGM(); /* 首次互動後才播（autoplay 政策）；合成音樂已停用 */
 }
 function setMuted(m){
   muted=!!m;
@@ -1062,6 +1887,10 @@ var SFX={
     if(back){noiseBurst(0.34,520,0.11,"bandpass",2100);tone(392,0.3,"sine",0.045,784);}
     else noiseBurst(0.2,1100,0.09,"bandpass",320);
   },
+  evade:function(){ /* 攻擊穿過無敵翻滾：破空聲＋一點金屬餘韻 */
+    noiseBurst(0.22,2600,0.14,"bandpass",700);
+    tone(1568,0.18,"sine",0.05,2093);
+  },
   jump:function(){noiseBurst(0.13,700,0.05,"bandpass",300);},
   land:function(){noiseBurst(0.1,260,0.1,"lowpass");},
   ult:function(){
@@ -1089,7 +1918,90 @@ var SFX={
   round:function(){tone(392,0.35,"triangle",0.14);setTimeout(function(){tone(587,0.45,"triangle",0.14);},160);}
 };
 
-/* ================= Battle music (synthesized, no audio files) =================
+/* ================= BGM 音檔（古箏＋蕭，笑傲江湖風格原創） =================
+   Web Audio decodeAudioData + AudioBufferSourceNode loop：無 MP3 間隙的
+   無縫循環。選單播 menu、戰鬥播 battle，切換 1 秒交叉淡化。音檔走
+   AssetCache（第一次載入存本機，之後秒開）；載入失敗靜默，不擋畫面。
+   場景可在 STAGES 的 music 欄位指定自己的 menu/battle 音檔。 */
+var BGM={
+  gains:{menu:0.34,battle:0.5}, /* battle 約 -6dB、menu 再低，不蓋打擊音效 */
+  defaults:{menu:"assets/bgm_menu.mp3",battle:"assets/bgm_battle.mp3"},
+  buffers:{},loading:{},current:null,pending:null,source:null,nodeGain:null,failed:{}
+};
+function bgmDesiredTrack(){
+  return (typeof game!=="undefined"&&(game.phase==="fight"||game.phase==="intro"||
+    game.phase==="roundEnd"))?"battle":"menu";
+}
+function bgmPathFor(track){
+  var stage=(typeof game!=="undefined"&&game.stageId)?stageById(game.stageId):STAGES[0];
+  return (stage.music&&stage.music[track])||BGM.defaults[track];
+}
+function loadBGMBuffer(path){
+  if(BGM.buffers[path])return Promise.resolve(BGM.buffers[path]);
+  if(BGM.failed[path])return Promise.resolve(null);
+  if(BGM.loading[path])return BGM.loading[path];
+  var fetchBuf=window.AssetCache?AssetCache.buffer(path)
+    :fetch(path).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.arrayBuffer();});
+  BGM.loading[path]=fetchBuf.then(function(buf){
+    return new Promise(function(resolve){
+      var done=false;
+      var ok=function(decoded){if(!done){done=true;resolve(decoded);}};
+      var bad=function(){if(!done){done=true;resolve(null);}};
+      try{
+        var pr=AC.decodeAudioData(buf.slice(0),ok,bad);
+        if(pr&&pr.then)pr.then(ok,bad);
+      }catch(e){bad();}
+    });
+  }).then(function(decoded){
+    delete BGM.loading[path];
+    if(decoded)BGM.buffers[path]=decoded;
+    else BGM.failed[path]=true;
+    return decoded;
+  }).catch(function(){
+    delete BGM.loading[path];BGM.failed[path]=true;return null;
+  });
+  return BGM.loading[path];
+}
+function playBGM(track){
+  if(!AC||!bgmGain)return;
+  var path=bgmPathFor(track);
+  if(BGM.current===track&&BGM.source&&BGM.currentPath===path)return;
+  BGM.pending=track;
+  loadBGMBuffer(path).then(function(buffer){
+    if(!buffer||!AC)return; /* 載入失敗靜默 */
+    if(BGM.pending!==track||bgmDesiredTrack()!==track)return; /* 已切走 */
+    if(BGM.current===track&&BGM.source&&BGM.currentPath===path)return;
+    var now=AC.currentTime;
+    var src=AC.createBufferSource();
+    src.buffer=buffer;src.loop=true;
+    var g=AC.createGain();
+    g.gain.setValueAtTime(0,now);
+    g.gain.linearRampToValueAtTime(BGM.gains[track]||0.4,now+1.0);
+    src.connect(g);g.connect(bgmGain);
+    src.start(now);
+    if(BGM.source&&BGM.nodeGain){
+      var oldSrc=BGM.source,oldGain=BGM.nodeGain;
+      try{
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value,now);
+        oldGain.gain.linearRampToValueAtTime(0,now+1.0);
+        oldSrc.stop(now+1.05);
+      }catch(e){}
+    }
+    BGM.source=src;BGM.nodeGain=g;BGM.current=track;BGM.currentPath=path;
+    /* 預載另一軌，進戰鬥/回選單切換不等待 */
+    var other=track==="menu"?"battle":"menu";
+    loadBGMBuffer(bgmPathFor(other));
+  });
+}
+function updateBGM(){
+  if(!AC||!bgmGain)return;
+  var want=bgmDesiredTrack();
+  if(want!==BGM.current||bgmPathFor(want)!==BGM.currentPath)playBGM(want);
+}
+
+/* ================= Battle music (synthesized, DISABLED) =================
+   合成音樂已停用（改播上方 BGM 音檔），保留程式碼備查，不再啟動。
    笑傲江湖風格的原創江湖曲：琴簫合奏、羽調五聲、豪邁主題有起承轉合，
    16 小節一段（A 起／B 承／C 轉／D 合）才循環，不複製任何現成旋律。
    和弦根音走動 Dm–Bb–F–C（轉段 Gm），古箏在中音域（MIDI 50–74）
@@ -1332,6 +2244,7 @@ function scheduleStep(step,t){
   }
 }
 function startMusic(){
+  return; /* 合成音樂停用：改播 BGM 音檔（見 updateBGM） */
   if(music.on||!AC||!musicGain)return;
   music.on=true;
   music.nextT=AC.currentTime+0.08;
@@ -1389,8 +2302,75 @@ var MOVES={
 var ACTIONS=MOVES.qing; /* legacy alias: 青衫客 set */
 var ULT_TICKS=MOVES.qing.ult.ticks;
 function actionFor(f,name){
-  var set=MOVES[f&&f.cfg?f.cfg.charId:"qing"]||MOVES.qing;
+  var key=f&&f.cfg?(f.cfg.moves||f.cfg.charId):"qing";
+  var set=MOVES[key]||MOVES.qing;
   return set[name]||null;
+}
+function cfgForChar(charId,slot,mirror){
+  var ch=charById(charId);
+  var cfg={};
+  for(var k in ch.cfg)cfg[k]=ch.cfg[k];
+  cfg.moves=ch.moves;
+  if(mirror&&slot===1){
+    /* 鏡像對戰：右方換劍氣/劍穗顏色區分（頭像加「鏡」標） */
+    cfg.trail=ch.mirrorTrail;cfg.tassel=ch.mirrorTassel;cfg.hitFx=ch.mirrorHitFx;
+    cfg.mirror=true;
+  }
+  return cfg;
+}
+/* 選角套用：換 cfg/招式組/模型/HUD 頭像。模型非同步載入（走素材快取），
+   載入完成前舊模型先留在場上，不會閃空。 */
+function applyCharacters(id0,id1){
+  id0=sanitizeCharId(id0);id1=sanitizeCharId(id1,CHARACTERS[1]?CHARACTERS[1].id:id0);
+  var mirror=id0===id1;
+  [id0,id1].forEach(function(id,i){
+    var f=fighters[i];
+    var cfg=cfgForChar(id,i,mirror);
+    var needModel=f.loadedCharId!==id&&f.loadingCharId!==id;
+    f.cfg=cfg;
+    if(f.trail&&f.trail.color)f.trail.color.setHex(cfg.trail);
+    if(f.glow)f.glow.material.color.setHex(cfg.trail);
+    if(f.ghostPool)f.ghostPool.forEach(function(g){g.mat.color.setHex(cfg.trail);});
+    if(needModel)loadFighterModel(f);
+  });
+  if(typeof rimCharL!=="undefined"){
+    rimCharL.color.setHex(fighters[0].cfg.trail);
+    rimCharR.color.setHex(fighters[1].cfg.trail);
+  }
+  updateHudAvatars();
+  refreshModelsReady();
+}
+function portraitUrl(ch,cb){
+  if(ch._portraitUrl){cb(ch._portraitUrl);return;}
+  if(window.AssetCache){
+    AssetCache.url(ch.portrait).then(function(u){
+      ch._portraitUrl=u;cb(u);
+    }).catch(function(){cb(ch.portrait);});
+  }else cb(ch.portrait);
+}
+function updateHudAvatars(){
+  for(var i=0;i<2;i++){
+    (function(i){
+      var f=fighters[i],ch=charById(f.cfg.charId);
+      var img=document.getElementById("avatar"+(i+1));
+      var wrap=document.getElementById("avatarWrap"+(i+1));
+      if(wrap)wrap.classList.toggle("mirror",!!f.cfg.mirror);
+      if(img){
+        img.alt=ch.name+"頭像";
+        portraitUrl(ch,function(u){
+          if(fighters[i].cfg.charId===ch.id)img.src=u;
+        });
+      }
+    })(i);
+  }
+}
+function waitForModels(cb,timeoutMs){
+  var waited=0;
+  (function check(){
+    refreshModelsReady();
+    if(modelsReady>=2||modelsFailed||waited>=(timeoutMs||9000)){cb();return;}
+    waited+=120;setTimeout(check,120);
+  })();
 }
 function makeFighter(cfg,x,facing){
   var modelRoot=new THREE.Group();
@@ -1417,18 +2397,39 @@ function makeFighter(cfg,x,facing){
   return f;
 }
 var fighters=[
-  makeFighter({name:"青衫客",charId:"qing",model:"assets/fighter_qingshanke.glb",modelYaw:0,modelScale:1.1,
-    modelY:-0.02,swordDir:[4,2.2,24],swordPos:[5.5,-4,4],
-    speed:3.55,dodgeVx:6.2,jumpVy:6.4,hitFx:0x9ff5ea,
-    trimCss:"#e8c476",tassel:0x37d6c8,trail:0x54f2e2,swordRot:[0,0,0]},-3.2,1),
-  makeFighter({name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:Math.PI,modelScale:1.02,
-    speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
-    trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]},3.2,-1)
+  makeFighter(cfgForChar(CHARACTERS[0].id,0,false),-3.2,1),
+  makeFighter(cfgForChar(CHARACTERS[1].id,1,false),3.2,-1)
 ];
-fighters.forEach(loadFighterModel);
+fighters.forEach(function(f){
+  f.loadedCharId=null;f.loadingCharId=null;f.evadeSeq=0;f.dodgeCd=0;
+  loadFighterModel(f);
+});
+updateHudAvatars();
 
-var game={mode:"menu",phase:"menu",round:1,timer:60,phaseT:0,timeScale:1,hitstop:0,shake:0,slowmo:0,winner:null};
+var game={mode:"menu",phase:"menu",round:1,timer:60,phaseT:0,timeScale:1,hitstop:0,shake:0,slowmo:0,winner:null,stageId:STAGES[0].id};
 var comboState={count:0,owner:null,timer:0,dmg:0};
+/* 選角狀態：myChar 記在這台裝置；stageChoice 可選「random」或指定場景，
+   resolvedStageId 是這場實際用的場景（連線由房主決定並同步給客人）。 */
+var selection={myChar:CHARACTERS[0].id,stageChoice:"random",resolvedStageId:null,
+  context:"ai",selected:CHARACTERS[0].id,pending:null};
+var CHAR_KEY="shuangjian.char.v1";
+function loadMyChar(){
+  try{return sanitizeCharId(getRoomBackend().store.getItem(CHAR_KEY));}
+  catch(e){return CHARACTERS[0].id;}
+}
+function saveMyChar(id){
+  try{getRoomBackend().store.setItem(CHAR_KEY,id);}catch(e){}
+}
+function randomOtherChar(id){
+  var pool=CHARACTERS.filter(function(c){return c.id!==id;});
+  if(!pool.length)return id;
+  return pool[Math.floor(Math.random()*pool.length)].id;
+}
+function resolveStageChoice(){
+  if(selection.stageChoice==="random")
+    return STAGES[Math.floor(Math.random()*STAGES.length)].id;
+  return sanitizeStageId(selection.stageChoice);
+}
 
 function setState(f,state){
   f.state=state;f.t=0;f.stateSeq++;
@@ -1492,18 +2493,36 @@ function tryAction(f,act){
   }else if(act==="jump"){
     if(!isAirborne(f)){f.vy=f.cfg.jumpVy||6.4;setState(f,"jump");SFX.jump();}
   }else if(act==="dodge"){
-    if(!isAirborne(f)){
-      /* direction decides the animation: toward the foe / move input =
-         forward ground roll, away = backflip retreat. No input = back. */
+    if(!isAirborne(f)&&(f.dodgeCd||0)<=0){
+      /* 方向決定動作：朝對手＝貼地前滾翻（全程無敵＋取消身體碰撞，
+         可穿過對手到背後繞背），遠離＝後空翻拉開。沒按方向＝往後翻。
+         落地有 rollRecover 短硬直 + 冷卻，不能無限翻。 */
       var dir=f.input.move!==0?Math.sign(f.input.move):-f.facing;
-      f.vx=dir*(f.cfg.dodgeVx||6.2);f.invuln=Math.max(f.invuln,0.38);
-      setState(f,"dodge");f.dodgeDir=dir;f.rollBack=dir*f.facing<0;
+      var forward=dir*f.facing>0;
+      f.vx=dir*(f.cfg.dodgeVx||6.2)*(forward?1.24:1);
+      f.invuln=Math.max(f.invuln,0.55); /* 翻滾全程無敵幀 */
+      f.dodgeCd=0.92;
+      setState(f,"dodge");f.dodgeDir=dir;f.rollBack=!forward;
       SFX.dodge(f.rollBack);
     }
   }
 }
 function applyHit(attacker,defender,a,isUltTick){
   var now=performance.now()/1000;
+  if(defender.invuln>0){
+    if(defender.state==="dodge"){
+      /* 攻擊穿過無敵翻滾：閃避成功（提示節流，連段只跳一次） */
+      if(now-(defender.evadeFxAt||0)>0.45){
+        defender.evadeFxAt=now;defender.evadeSeq=(defender.evadeSeq||0)+1;
+        spawnFloatText(defender,"閃避！","#8ff0b3",40);
+        spawnRing(defender.x,PLATFORM_Y+defender.y+1.1,0.3,0x8ff0b3);
+        spawnGhost(defender);SFX.evade();
+        defender.qi=clamp(defender.qi+4,0,100); /* 閃得漂亮，獎勵一點氣 */
+      }
+      return "evaded";
+    }
+    return "invuln"; /* 起身等其他無敵：不吃傷害也不跳提示 */
+  }
   var facingFoe=(attacker.x-defender.x)*defender.facing>0;
   var blocking=defender.state==="block"&&facingFoe&&!isAirborne(defender);
   var parryWindow=blocking&&(now-defender.blockSince)<0.17;
@@ -1605,7 +2624,7 @@ function resolveAttackHit(f,foe){
       if(f.t>=tick){
         f.ultHits++;
         var final=f.ultHits>=a.ticks.length;
-        if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&foe.invuln<=0&&
+        if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&
            foe.state!=="down"&&foe.state!=="ko"){
           var tickAction={dmg:final?(a.finalDmg||9):(a.tickDmg||4),stun:final?0.5:a.stun,
             push:final?5.4:a.push,qi:0,knock:final,name:a.name};
@@ -1632,7 +2651,7 @@ function resolveAttackHit(f,foe){
     while(f.tickIdx<a.ticks.length&&f.t>=a.ticks[f.tickIdx].at){
       var tk=a.ticks[f.tickIdx++];
       var tdx=(foe.x-f.x)*f.facing;
-      if(tdx>-0.3&&tdx<a.range&&Math.abs(foe.y-f.y)<1.35&&foe.invuln<=0&&
+      if(tdx>-0.3&&tdx<a.range&&Math.abs(foe.y-f.y)<1.35&&
          foe.state!=="down"&&foe.state!=="getup"&&foe.state!=="ko"){
         applyHit(f,foe,{dmg:tk.dmg,stun:a.stun,push:a.push,qi:a.qi,
           knock:!!tk.knock,name:a.name},false);
@@ -1644,7 +2663,7 @@ function resolveAttackHit(f,foe){
   if(f.hitDone)return;
   if(f.t<a.hitAt[0]||f.t>a.hitAt[1])return;
   var dx=(foe.x-f.x)*f.facing;
-  if(dx>-0.25&&dx<a.range&&Math.abs(foe.y-f.y)<1.35&&foe.invuln<=0&&
+  if(dx>-0.25&&dx<a.range&&Math.abs(foe.y-f.y)<1.35&&
      foe.state!=="down"&&foe.state!=="getup"&&foe.state!=="ko"){
     f.hitDone=true;
     applyHit(f,foe,a,false);
@@ -1666,7 +2685,11 @@ function updateAI(f,foe,dt){
     var r=Math.random();
     if(foe.state==="ult"&&r<0.55){f.input.pressed.dodge=true;ai.reactCd=0.8;return;}
     if(r<0.52){ai.block=true;ai.plan="block";ai.planT=rand(0.3,0.55);ai.reactCd=0.55;return;}
-    if(r<0.66){f.input.pressed.dodge=true;ai.reactCd=0.8;return;}
+    if(r<0.66){
+      /* 一半機率往前翻穿過對手繞背，另一半後空翻拉開 */
+      if(Math.random()<0.5){ai.move=dirTo;f.input.move=dirTo;}
+      f.input.pressed.dodge=true;ai.reactCd=0.8;return;
+    }
     ai.reactCd=0.35;
   }
   if(ai.thinkT>0)return;
@@ -1700,7 +2723,10 @@ function updateAI(f,foe,dt){
     if(r4<(f.cfg.charId==="fei"?0.62:0.58))f.input.pressed.light=true;
     else if(r4<0.80)f.input.pressed.heavy=true;
     else if(r4<0.82){ai.block=true;ai.plan="block";ai.planT=rand(0.3,0.6);}
-    else if(r4<0.9){f.input.pressed.dodge=true;}
+    else if(r4<0.9){
+      if(Math.random()<0.45){ai.move=dirTo;f.input.move=dirTo;} /* 前滾繞背 */
+      f.input.pressed.dodge=true;
+    }
     else ai.move=-dirTo;
   }
   if(ai.plan==="jumpin"&&isAirborne(f)&&dist<1.9){
@@ -1736,13 +2762,16 @@ function updateComboUI(owner){
   }else el.style.opacity="0";
 }
 var dmgPool=[];
-function spawnDmg(defender,amount,color){
-  var el=document.createElement("div");el.className="dmg";el.textContent="-"+amount;el.style.color=color;
-  el.style.fontSize=Math.round(clamp(27+amount*2.3,32,60))+"px";
+function spawnFloatText(defender,text,color,fontPx){
+  var el=document.createElement("div");el.className="dmg";el.textContent=text;el.style.color=color;
+  el.style.fontSize=Math.round(fontPx||36)+"px";
   document.body.appendChild(el);
   var v=new THREE.Vector3(defender.x,PLATFORM_Y+defender.y+1.95,0).project(camera);
   var sx=(v.x*0.5+0.5)*window.innerWidth,sy=(-v.y*0.5+0.5)*window.innerHeight;
   dmgPool.push({el:el,x:sx+rand(-18,18),y:sy,t:0,vx:rand(-34,34),vy:-120});
+}
+function spawnDmg(defender,amount,color){
+  spawnFloatText(defender,"-"+amount,color,clamp(27+amount*2.3,32,60));
 }
 function updateDmg(dt){
   for(var i=dmgPool.length-1;i>=0;i--){
@@ -1801,22 +2830,31 @@ function startRound(){
   game.timer=60;game.phase="intro";game.phaseT=0;game.winner=null;
   comboState.count=0;comboState.owner=null;updateComboUI(null);
   var names=["第一回合","第二回合","第三回合"];
-  showBanner(names[Math.min(game.round-1,2)],"先贏兩回合",1150);
+  showBanner(names[Math.min(game.round-1,2)],
+    game.round===1?stageById(game.stageId).name+"・先贏兩回合":"先贏兩回合",1150);
   SFX.round();updateHUD();
 }
 function startMatch(mode){
   ensureAudio();
   game.mode=mode;game.round=1;
   game.matchDeaths=[0,0];game.boardRecorded=false;
-  if(mode==="net-host")setFighterNames(net.myNick||"青衫客",net.peerNick||"緋衣客");
-  else if(mode==="net-guest")setFighterNames(net.peerNick||"青衫客",net.myNick||"緋衣客");
-  else setFighterNames(currentNick("青衫客"),"緋衣客"); /* single player: your nickname is P1 */
+  var char0=charById(fighters[0].cfg.charId),char1=charById(fighters[1].cfg.charId);
+  if(mode==="net-host")setFighterNames(net.myNick||char0.name,net.peerNick||char1.name);
+  else if(mode==="net-guest")setFighterNames(net.peerNick||char0.name,net.myNick||char1.name);
+  else setFighterNames(currentNick(char0.name),
+    char1.name+(fighters[1].cfg.mirror?"・AI":"")); /* 單人：你的暱稱是 P1 */
   fighters[0].wins=0;fighters[1].wins=0;
   fighters[1].ai=(mode==="ai")?makeAI(fighters[1]):null;
-  if(mode==="net-host"){$("who1").textContent="你・房主";$("who2").textContent="對手";}
-  else if(mode==="net-guest"){$("who1").textContent="對手・房主";$("who2").textContent="你";}
-  else{$("who1").textContent=fighters[0].name==="青衫客"?"P1":"P1・青衫客";$("who2").textContent="AI";}
+  /* 暱稱就是角色名時不重複標角色，避免手機血條上方擠爆 */
+  var tag0=fighters[0].name===char0.name?"":"・"+char0.name;
+  var tag1=fighters[1].name===char1.name?"":"・"+char1.name;
+  if(mode==="net-host"){$("who1").textContent="你・房主"+tag0;$("who2").textContent="對手"+tag1;}
+  else if(mode==="net-guest"){$("who1").textContent="對手・房主"+tag0;$("who2").textContent="你"+tag1;}
+  else{$("who1").textContent="P1"+tag0;$("who2").textContent="AI"+tag1;}
+  applyStage(game.stageId);
+  updateHudAvatars();
   $("menu").classList.add("hidden");
+  $("charSelect").classList.add("hidden");
   $("endScreen").classList.add("hidden");
   if(mode==="net-guest"){
     /* host drives rounds via snapshots; wait for first snapshot */
@@ -1825,6 +2863,7 @@ function startMatch(mode){
     game.phase="netwait";game.phaseT=0;game.timer=60;
     net.snaps.length=0;net.pred=null;net.predX=3.2;net.prevPhase="netwait";
     net.prevHp=[100,100];net.prevState=["idle","idle"];net.prevAction=["",""];
+    net.prevEvade=[fighters[0].evadeSeq||0,fighters[1].evadeSeq||0];
     updateHUD();
   }else{
     startRound();
@@ -1882,9 +2921,9 @@ var BOARD_KEY="shuangjian.board.v1";
 var BOARD_GET_URLS=["leaderboard.json","assets/leaderboard.json"];
 var boardRemote=null; /* merged remote payload, if the GET succeeded */
 function emptyBoard(){
-  return {version:1,updated:null,
-    chars:{qing:{wins:0,losses:0,deaths:0},fei:{wins:0,losses:0,deaths:0}},
-    players:{}};
+  var chars={};
+  CHARACTERS.forEach(function(c){chars[c.id]={wins:0,losses:0,deaths:0};});
+  return {version:1,updated:null,chars:chars,players:{}};
 }
 function loadBoard(){
   try{
@@ -1912,7 +2951,7 @@ function recordMatchResult(winnerIdx){
   for(var i=0;i<2;i++){
     var f=fighters[i],charId=f.cfg.charId;
     var nick=f.name;
-    if(game.mode==="ai"&&i===1)nick="緋衣客・AI";
+    if(game.mode==="ai"&&i===1)nick=charById(charId).name+"・AI";
     var won=i===winnerIdx;
     var deaths=(game.matchDeaths&&game.matchDeaths[i])||0;
     var key=nick+"|"+charId;
@@ -1922,7 +2961,7 @@ function recordMatchResult(winnerIdx){
     pl.deaths=(+pl.deaths||0)+deaths;
     pl.updated=new Date().toISOString();
     b.players[key]=pl;
-    var ch=b.chars[charId];
+    var ch=b.chars[charId]||(b.chars[charId]={wins:0,losses:0,deaths:0});
     if(won)ch.wins++;else ch.losses++;
     ch.deaths+=deaths;
     entries.push({nick:nick,char:charId,won:won,deaths:deaths});
@@ -1949,7 +2988,7 @@ function boardRows(){
   var rows=[],seen={};
   var push=function(pl,src){
     if(!pl||!pl.nick)return;
-    var charId=pl.char==="fei"?"fei":"qing";
+    var charId=sanitizeCharId(pl.char);
     var key=pl.nick+"|"+charId+"|"+src;
     if(seen[key])return;seen[key]=1;
     rows.push({nick:String(pl.nick),char:charId,src:src,
@@ -1973,16 +3012,16 @@ function renderBoard(){
   var charsEl=$("boardChars"),bodyEl=$("boardBody");
   if(!charsEl||!bodyEl)return;
   var data=boardRows(),local=data.local;
-  var charCard=function(charId,label,cls){
-    var c=local.chars[charId];
-    var rc=boardRemote&&boardRemote.chars?boardRemote.chars[charId]:null;
+  var charCard=function(ch){
+    var c=local.chars[ch.id]||{wins:0,losses:0,deaths:0};
+    var rc=boardRemote&&boardRemote.chars?boardRemote.chars[ch.id]:null;
     var extra=rc&&(rc.wins||rc.losses||rc.deaths)?
       "<br>全域 "+(+rc.wins||0)+"勝 "+(+rc.losses||0)+"敗・死亡 "+(+rc.deaths||0):"";
-    return '<div class="boardChar '+cls+'"><b>'+label+'</b><span>'+
+    return '<div class="boardChar"><b style="color:'+ch.accent+'">'+ch.name+'</b><span>'+
       c.wins+" 勝 "+c.losses+" 敗・勝率 "+boardWinRate(c.wins,c.losses)+"%<br>死亡 "+c.deaths+" 次"+extra+
       "</span></div>";
   };
-  charsEl.innerHTML=charCard("qing","青衫客","qing")+charCard("fei","緋衣客","fei");
+  charsEl.innerHTML=CHARACTERS.map(charCard).join("");
   if(!data.rows.length){
     bodyEl.innerHTML='<div class="boardEmpty">尚無戰績——打完一場（先贏兩回合）就會登上生死榜。</div>';
     return;
@@ -1991,7 +3030,7 @@ function renderBoard(){
     "<th>勝</th><th>敗</th><th>死亡</th><th>勝率</th><th>來源</th></tr></thead><tbody>";
   data.rows.slice(0,20).forEach(function(r,i){
     html+="<tr><td>"+(i+1)+'</td><td class="nick">'+escHtml(r.nick)+"</td>"+
-      '<td class="'+(r.char==="fei"?"cFei":"cQing")+'">'+(r.char==="fei"?"緋衣客":"青衫客")+"</td>"+
+      '<td style="color:'+charById(r.char).accent+'">'+charById(r.char).name+"</td>"+
       "<td>"+r.wins+"</td><td>"+r.losses+"</td><td>"+r.deaths+"</td>"+
       "<td>"+boardWinRate(r.wins,r.losses)+'%</td><td class="src">'+r.src+"</td></tr>";
   });
@@ -2019,7 +3058,8 @@ var net={
   restoring:false,restoreAttempts:0,restoreTimer:null,hostExpiresAt:0,hostOpened:false,openTimer:null,
   transport:null,joinState:null,myNick:"",peerNick:"",
   disconnectTimer:null,disconnectDeadline:0,lastSnapAt:0,lastInputAt:0,brokerTimer:null,
-  sigES:null,sigGuestES:null,sigPC:null,sigHandled:{},sigReady:false
+  sigES:null,sigGuestES:null,sigPC:null,sigHandled:{},sigReady:false,
+  myChar:null,peerChar:null,awaitHelloTimer:null,prevEvade:[0,0]
 };
 /* Host-room persistence: a PeerJS room only exists while the host page is
    open, so the 6-char code (peer id "shuangjian-<code>") is remembered on
@@ -2090,8 +3130,8 @@ function applyNames(){
   document.title="雙劍X戰 — 連線對戰・劍術格鬥";
 }
 function setFighterNames(n1,n2){
-  fighters[0].name=sanitizeNick(n1)||"青衫客";
-  fighters[1].name=sanitizeNick(n2)||"緋衣客";
+  fighters[0].name=sanitizeNick(n1)||charById(fighters[0].cfg.charId).name;
+  fighters[1].name=sanitizeNick(n2)||charById(fighters[1].cfg.charId).name;
   applyNames();
 }
 function saveHostRoom(code,expiresAt){
@@ -2137,7 +3177,7 @@ function updateCreateBtnLabel(){
   if(net.role==="host"&&net.hostOpened){
     btn.innerHTML="<b>開新房間</b><span>換一個新房號（舊房號失效）</span>";
   }else{
-    btn.innerHTML="<b>開房間</b><span>你是青衫客（房主）</span>";
+    btn.innerHTML="<b>開房間</b><span>選角後開房（你是房主，場景由你決定）</span>";
   }
 }
 function isNetMode(){return game.mode==="net-host"||game.mode==="net-guest";}
@@ -2237,6 +3277,7 @@ function leaveNet(silent){
   if(net.joinTimeout){clearTimeout(net.joinTimeout);net.joinTimeout=null;}
   if(net.restoreTimer){clearTimeout(net.restoreTimer);net.restoreTimer=null;}
   if(net.openTimer){clearTimeout(net.openTimer);net.openTimer=null;}
+  if(net.awaitHelloTimer){clearTimeout(net.awaitHelloTimer);net.awaitHelloTimer=null;}
   if(net.joinState&&net.joinState.timer){clearTimeout(net.joinState.timer);}
   net.joinState=null;
   try{if(net.conn&&net.conn.open&&!silent)net.conn.send({type:"bye"});}catch(e){}
@@ -2293,7 +3334,7 @@ function showRoomOpen(restoring){
   var note=savedKind==="local"
     ?"房號已記在這台裝置（有效至 "+fmtClock(net.hostExpiresAt)+"），離開再回來會自動用同一房號重新開房等對手。"
     :"請保持這個畫面開啟等對手加入，不要先離開。";
-  netMsg((restoring?"房間還在，等待對手加入：":"「"+escHtml(net.myNick||"青衫客")+"」的房間已開好，把房號傳給朋友：")+
+  netMsg((restoring?"房間還在，等待對手加入：":"「"+escHtml(net.myNick||charById(net.myChar||selection.myChar).name)+"」的房間已開好，把房號傳給朋友：")+
     '<span class="code">'+net.code+'</span>朋友開啟遊戲點「連線對戰」，輸入房號按「加入」就自動開戰。'+note);
   $("btnCopyCode").style.display="block";
   $("btnCopyCode").textContent="複製房號 "+net.code;
@@ -2301,12 +3342,17 @@ function showRoomOpen(restoring){
   $("btnCopyInvite").textContent="複製邀請文字（含房號與玩法）";
   $("btnCloseRoom").style.display="block";
   updateCreateBtnLabel();
-  netStatus("房號 "+net.code+"・「"+(net.myNick||"青衫客")+"」等待對手加入…",false);
+  netStatus("房號 "+net.code+"・「"+(net.myNick||charById(net.myChar||selection.myChar).name)+"」等待對手加入…",false);
 }
 function createRoom(){
   ensureAudio();
-  net.myNick=currentNick("青衫客");net.peerNick="";
-  setFighterNames(net.myNick,"緋衣客");
+  net.myChar=sanitizeCharId(net.myChar||selection.myChar);
+  if(!net.peerChar)net.peerChar=randomOtherChar(net.myChar);
+  applyCharacters(net.myChar,net.peerChar);
+  if(selection.resolvedStageId)game.stageId=selection.resolvedStageId;
+  applyStage(game.stageId);
+  net.myNick=currentNick(charById(net.myChar).name);net.peerNick="";
+  setFighterNames(net.myNick,charById(net.peerChar).name);
   if(net.joinState&&net.joinState.timer)clearTimeout(net.joinState.timer);
   net.joinState=null;
   $("btnCreate").disabled=true;$("btnJoin").disabled=true;
@@ -2337,8 +3383,11 @@ function maybeRestoreHostRoom(){
   $("netPanel").classList.add("open");
   net.role="host";net.code=saved.code;net.hostExpiresAt=saved.expiresAt;
   net.restoring=true;net.restoreAttempts=0;net.createRetries=0;
-  net.myNick=currentNick("青衫客");net.peerNick="";
-  setFighterNames(net.myNick,"緋衣客");
+  net.myChar=sanitizeCharId(net.myChar||selection.myChar);
+  if(!net.peerChar)net.peerChar=randomOtherChar(net.myChar);
+  applyCharacters(net.myChar,net.peerChar);
+  net.myNick=currentNick(charById(net.myChar).name);net.peerNick="";
+  setFighterNames(net.myNick,charById(net.peerChar).name);
   $("btnCreate").disabled=true;$("btnJoin").disabled=true;
   $("btnCloseRoom").style.display="block";
   netMsg("找到你之前開的房間 <b>"+saved.code+"</b>，正在用同一房號重新開房…");
@@ -2489,8 +3538,11 @@ setInterval(function(){
    player only ever types the 6-char room code and taps 加入. */
 function joinRoom(codeRaw){
   ensureAudio();
-  net.myNick=currentNick("緋衣客");net.peerNick="";
-  setFighterNames("青衫客",net.myNick);
+  net.myChar=sanitizeCharId(net.myChar||selection.myChar);
+  if(!net.peerChar)net.peerChar=randomOtherChar(net.myChar);
+  applyCharacters(net.peerChar,net.myChar);
+  net.myNick=currentNick(charById(net.myChar).name);net.peerNick="";
+  setFighterNames(charById(net.peerChar).name,net.myNick);
   var code=sanitizeRoomCode(codeRaw);
   if(code.length!==6){
     netMsg('<span class="err">房號是 6 碼，請輸入朋友給你的完整房號。</span>');
@@ -2998,6 +4050,20 @@ function sigJoinFailed(token){
   if(net.conn&&net.conn._sigAttempt)net.conn=null;
   joinFinalFail(st.sigPrevKind||"broker");
 }
+function hostBeginMatch(){
+  if(net.awaitHelloTimer){clearTimeout(net.awaitHelloTimer);net.awaitHelloTimer=null;}
+  net.myChar=sanitizeCharId(net.myChar||selection.myChar);
+  net.peerChar=sanitizeCharId(net.peerChar,randomOtherChar(net.myChar));
+  applyCharacters(net.myChar,net.peerChar);
+  applyStage(game.stageId);
+  netStatus("對手"+(net.peerNick?"「"+net.peerNick+"」":"")+"已加入・房號 "+net.code,true);
+  startMatch("net-host");
+  if(net.conn&&net.conn.open){
+    try{net.conn.send({type:"start",nick:net.myNick,charId:net.myChar,
+      peerCharId:net.peerChar,stageId:game.stageId});}catch(e){}
+    sendSnapshot();
+  }
+}
 function setupConn(conn){
   net.conn=conn;
   conn.on("open",function(){
@@ -3016,21 +4082,26 @@ function setupConn(conn){
         hideNetLost();net.lastInputAt=Date.now();
         netStatus("對手已重連・房號 "+net.code,true);
         showBanner("對手重連","繼續對戰",1200);
-        try{conn.send({type:"resume",nick:net.myNick});}catch(e){}
+        try{conn.send({type:"resume",nick:net.myNick,charId:net.myChar,
+          peerCharId:net.peerChar,stageId:game.stageId});}catch(e){}
         sendSnapshot();
       }else{
-        netStatus("對手"+(net.peerNick?"「"+net.peerNick+"」":"")+"已加入・房號 "+net.code,true);
-        startMatch("net-host");
-        try{conn.send({type:"start",nick:net.myNick});}catch(e){}
-        sendSnapshot();
+        /* 等客人 hello 帶選角進來再開戰（最多等 900ms，舊版客人沒帶
+           charId 就用預設角色），避免先開戰再換模型 */
+        netStatus("對手已加入・房號 "+net.code+"・交換選角中…",true);
+        if(net.awaitHelloTimer)clearTimeout(net.awaitHelloTimer);
+        net.awaitHelloTimer=setTimeout(function(){
+          net.awaitHelloTimer=null;
+          if(net.role==="host"&&net.connected&&game.mode!=="net-host")hostBeginMatch();
+        },900);
       }
     }else{
       net.paused=false;net.reconnectTries=0;net.lastSnapAt=Date.now();
       if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
       hideNetLost();
       netStatus("已連上房主・房號 "+net.code,true);
-      netMsg("「"+escHtml(net.myNick||"緋衣客")+"」已連上房間 "+net.code+"，等待開戰…");
-      try{conn.send({type:"hello",nick:net.myNick});}catch(e){}
+      netMsg("「"+escHtml(net.myNick||charById(net.myChar||selection.myChar).name)+"」已連上房間 "+net.code+"，等待開戰…");
+      try{conn.send({type:"hello",nick:net.myNick,charId:net.myChar||selection.myChar});}catch(e){}
     }
   });
   conn.on("data",function(data){
@@ -3044,29 +4115,48 @@ function setupConn(conn){
       }else if(data.type==="ping"){
         try{conn.send({type:"pong",ts:data.ts});}catch(e){}
       }else if(data.type==="rematch"){
+        if(data.charId)net.peerChar=sanitizeCharId(data.charId,net.peerChar);
         if(game.mode==="net-host"&&(game.phase==="matchEnd"||game.phase==="roundEnd")){
+          applyCharacters(net.myChar,net.peerChar);
           startMatch("net-host");
-          try{conn.send({type:"start",nick:net.myNick});}catch(e){}
+          try{conn.send({type:"start",nick:net.myNick,charId:net.myChar,
+            peerCharId:net.peerChar,stageId:game.stageId});}catch(e){}
           sendSnapshot();
         }
       }else if(data.type==="hello"){
-        net.peerNick=sanitizeNick(data.nick)||"緋衣客";
-        setFighterNames(net.myNick||"青衫客",net.peerNick);
+        net.peerChar=sanitizeCharId(data.charId,randomOtherChar(net.myChar||selection.myChar));
+        net.peerNick=sanitizeNick(data.nick)||charById(net.peerChar).name;
+        applyCharacters(net.myChar||selection.myChar,net.peerChar);
+        setFighterNames(net.myNick||charById(net.myChar||selection.myChar).name,net.peerNick);
         netStatus("對手「"+net.peerNick+"」已加入・房號 "+net.code,true);
-        if(game.mode==="net-host"){try{conn.send({type:"start",nick:net.myNick});}catch(e){}sendSnapshot();}
+        if(game.mode!=="net-host")hostBeginMatch();
+        else{
+          try{conn.send({type:"start",nick:net.myNick,charId:net.myChar,
+            peerCharId:net.peerChar,stageId:game.stageId});}catch(e){}
+          sendSnapshot();
+        }
       }else if(data.type==="bye"){
         onNetDisconnect("對手離開了房間",true);
       }
     }else{
       if(data.type==="start"){
         if(data.nick)net.peerNick=sanitizeNick(data.nick);
-        setFighterNames(net.peerNick||"青衫客",net.myNick||"緋衣客");
-        netStatus("對手「"+(net.peerNick||"青衫客")+"」・房號 "+net.code,true);
+        if(data.charId)net.peerChar=sanitizeCharId(data.charId,net.peerChar);
+        if(data.peerCharId)net.myChar=sanitizeCharId(data.peerCharId,net.myChar);
+        if(net.peerChar&&net.myChar)applyCharacters(net.peerChar,net.myChar);
+        if(data.stageId){game.stageId=sanitizeStageId(data.stageId);applyStage(game.stageId);}
+        setFighterNames(net.peerNick||charById(fighters[0].cfg.charId).name,
+          net.myNick||charById(fighters[1].cfg.charId).name);
+        netStatus("對手「"+(net.peerNick||charById(fighters[0].cfg.charId).name)+"」・房號 "+net.code,true);
         if(game.mode!=="net-guest"||game.phase==="matchEnd"||game.phase==="netwait")
           startMatch("net-guest");
       }else if(data.type==="resume"){
+        if(data.charId)net.peerChar=sanitizeCharId(data.charId,net.peerChar);
+        if(data.peerCharId)net.myChar=sanitizeCharId(data.peerCharId,net.myChar);
+        if(net.peerChar&&net.myChar)applyCharacters(net.peerChar,net.myChar);
+        if(data.stageId){game.stageId=sanitizeStageId(data.stageId);applyStage(game.stageId);}
         if(data.nick){net.peerNick=sanitizeNick(data.nick);
-          setFighterNames(net.peerNick,net.myNick||"緋衣客");}
+          setFighterNames(net.peerNick,net.myNick||charById(fighters[1].cfg.charId).name);}
         net.paused=false;net.lastSnapAt=Date.now();
         if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
         hideNetLost();
@@ -3128,13 +4218,17 @@ function returnToMenu(reason){
   comboState.count=0;comboState.owner=null;comboState.dmg=0;updateComboUI(null);
   $("banner").classList.remove("show");
   $("endScreen").classList.add("hidden");
+  $("charSelect").classList.add("hidden");
+  selection.pending=null;
   $("menu").classList.remove("hidden");
   $("netPanel").classList.add("open");
   resetFighter(fighters[0],-3.2,1);resetFighter(fighters[1],3.2,-1);
   fighters[0].wins=0;fighters[1].wins=0;
   fighters[1].ai=null;
-  setFighterNames(currentNick("青衫客"),"緋衣客");
-  $("who1").textContent="P1";$("who2").textContent="AI";
+  setFighterNames(currentNick(charById(fighters[0].cfg.charId).name),
+    charById(fighters[1].cfg.charId).name);
+  $("who1").textContent="P1・"+charById(fighters[0].cfg.charId).name;
+  $("who2").textContent="AI・"+charById(fighters[1].cfg.charId).name;
   $("btnCreate").disabled=false;$("btnJoin").disabled=false;
   updateHUD();
   if(reason)netMsg('<span class="err">'+escHtml(reason)+'</span>已回到主畫面，可以重新開房、輸入房號加入，或先單人對 AI。');
@@ -3240,11 +4334,13 @@ function sendSnapshot(){
     return {x:+f.x.toFixed(3),y:+f.y.toFixed(3),vx:+f.vx.toFixed(2),vy:+f.vy.toFixed(2),
       facing:f.facing,hp:f.hp,qi:Math.round(f.qi),wins:f.wins,state:f.state,
       t:+f.t.toFixed(3),actionName:f.actionName||"",moving:f.moving,
-      dodgeDir:f.dodgeDir||0,stunDur:f.stunDur||0.3,invuln:f.invuln>0?1:0};
+      dodgeDir:f.dodgeDir||0,stunDur:f.stunDur||0.3,invuln:f.invuln>0?1:0,
+      evadeSeq:f.evadeSeq||0};
   });
   try{
     net.conn.send({type:"snap",seq:++net.seq,phase:game.phase,round:game.round,
       names:[fighters[0].name,fighters[1].name],
+      chars:[fighters[0].cfg.charId,fighters[1].cfg.charId],stageId:game.stageId,
       timer:+game.timer.toFixed(2),fighters:fs,
       winner:game.winner?fighters.indexOf(game.winner):-1,
       combo:{count:comboState.count,dmg:comboState.dmg,owner:comboState.owner?fighters.indexOf(comboState.owner):-1}});
@@ -3273,10 +4369,12 @@ function guestPredict(act){
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
   }else if(act==="jump"&&f.y<=0.02){
     f.state="jump";f.t=0;f.action=null;f.actionName="";f.stateSeq++;net.pred={until:now+320};SFX.jump();
-  }else if(act==="dodge"&&f.y<=0.02){
+  }else if(act==="dodge"&&f.y<=0.02&&(f.dodgeCd||0)<=0){
     f.state="dodge";f.t=0;f.action=null;f.actionName="";
     f.dodgeDir=net.lastLocalMove!==0?Math.sign(net.lastLocalMove):-f.facing;
     f.rollBack=f.dodgeDir*f.facing<0;
+    f.invuln=Math.max(f.invuln,0.55);f.dodgeCd=0.92;
+    f.vx=f.dodgeDir*(f.cfg.dodgeVx||6.2)*(f.rollBack?1:1.24);
     f.stateSeq++;net.pred={until:now+380};SFX.dodge(f.rollBack);
   }
 }
@@ -3321,6 +4419,10 @@ function applyGuestSnapshot(dt){
     }
   }
   if(d.names&&d.names.length===2)setFighterNames(d.names[0],d.names[1]);
+  if(d.chars&&d.chars.length===2&&
+     (d.chars[0]!==fighters[0].cfg.charId||d.chars[1]!==fighters[1].cfg.charId))
+    applyCharacters(d.chars[0],d.chars[1]);
+  if(d.stageId&&d.stageId!==game.stageId){game.stageId=sanitizeStageId(d.stageId);applyStage(game.stageId);}
   game.phase=d.phase;game.round=d.round;game.timer=d.timer;
   game.winner=d.winner>=0?fighters[d.winner]:null;
   comboState.count=d.combo?d.combo.count:0;
@@ -3342,6 +4444,14 @@ function applyGuestSnapshot(dt){
     f.y=iy;f.vx=cur.vx;f.vy=cur.vy;f.facing=cur.facing;
     f.hp=cur.hp;f.qi=cur.qi;f.wins=cur.wins;f.moving=cur.moving;
     f.dodgeDir=cur.dodgeDir;f.stunDur=cur.stunDur;f.invuln=cur.invuln?0.2:0;
+    if(cur.evadeSeq!=null&&net.prevEvade&&cur.evadeSeq!==net.prevEvade[fi]){
+      net.prevEvade[fi]=cur.evadeSeq;
+      if(d.phase==="fight"){
+        spawnFloatText(f,"閃避！","#8ff0b3",40);
+        spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,0x8ff0b3);
+        spawnGhost(f);SFX.evade();
+      }
+    }
     if(cur.state==="dodge")f.rollBack=(cur.dodgeDir||0)*cur.facing<0;
     if(cur.state==="walk")f.walkPhase+=dt*10.5;
     /* hp-drop effects */
@@ -3428,7 +4538,9 @@ window.addEventListener("keydown",function(e){
   heldKeys[e.code]=true;
   for(var la in LOCAL_ACTIONS)
     if(LOCAL_ACTIONS[la].indexOf(e.code)>=0)pendingLocal[la]=true;
-  if(game.phase==="menu"&&(e.code==="Enter"||e.code==="Space")&&modelsReady>=2)startMatch("ai");
+  if(game.phase==="menu"&&(e.code==="Enter"||e.code==="Space")&&modelsReady>=2&&
+     $("charSelect").classList.contains("hidden")&&!$("menu").classList.contains("hidden"))
+    $("btnAI").click();
 });
 window.addEventListener("keyup",function(e){heldKeys[e.code]=false;});
 window.addEventListener("blur",function(){heldKeys={};});
@@ -3491,7 +4603,122 @@ document.querySelectorAll(".skillBtn").forEach(function(btn){
 $("touchToggle").addEventListener("click",function(){
   document.body.classList.toggle("touchUI");ensureAudio();
 });
-$("btnAI").addEventListener("click",function(){tryFullscreen();leaveNet();startMatch("ai");});
+/* ================= 選角畫面（角色池/場景池清單驅動） ================= */
+function renderCharSelect(){
+  var grid=$("charGrid");
+  var statDefs=[["speed","攻速"],["power","傷害"],["move","移速"],["difficulty","難度"]];
+  grid.innerHTML=CHARACTERS.map(function(ch){
+    var stats=statDefs.map(function(d){
+      var v=ch.stats[d[0]]||0;
+      return '<div class="statRow"><span class="sl">'+d[1]+'</span>'+
+        '<span class="statBar"><i style="width:'+(v/5*100)+'%"></i></span><span>'+v+'</span></div>';
+    }).join("");
+    return '<button type="button" class="charCard'+(selection.selected===ch.id?" selected":"")+
+      '" data-char="'+ch.id+'" style="--acc:'+ch.accent+'" aria-pressed="'+(selection.selected===ch.id)+'">'+
+      '<span class="pickTag">出戰</span>'+
+      '<img class="portrait" data-portrait="'+ch.id+'" alt="'+ch.name+'頭像">'+
+      '<span class="cardBody" style="display:block">'+
+      '<span class="cname">'+ch.name+'</span>'+
+      '<span class="cstyle" style="display:block">'+ch.style+'</span>'+stats+
+      '</span></button>';
+  }).join("");
+  grid.querySelectorAll(".charCard").forEach(function(card){
+    var ch=charById(card.getAttribute("data-char"));
+    var img=card.querySelector("img.portrait");
+    portraitUrl(ch,function(u){img.src=u;});
+    var pick=function(){
+      var now=Date.now();
+      if(now-(card._pickAt||0)<400)return; /* pointerdown+click 去重 */
+      card._pickAt=now;
+      ensureAudio();selection.selected=ch.id;renderCharSelect();
+      tone(660,0.12,"triangle",0.08,880);
+    };
+    /* pointerdown 先選（手機 tap 不被防雙擊縮放吞掉 click），click 保鍵盤 */
+    card.addEventListener("pointerdown",pick);
+    card.addEventListener("click",pick);
+  });
+  var chips=$("stageChips");
+  var joinCtx=selection.context==="join";
+  var chipHtml='<button type="button" class="stageChip'+(selection.stageChoice==="random"?" selected":"")+
+    '" data-stage="random"'+(joinCtx?" disabled":"")+'>隨機場景<small>每場不同風景</small></button>';
+  chipHtml+=STAGES.map(function(st){
+    return '<button type="button" class="stageChip'+(selection.stageChoice===st.id?" selected":"")+
+      '" data-stage="'+st.id+'"'+(joinCtx?" disabled":"")+'>'+st.name+
+      '<small>'+st.style+'</small></button>';
+  }).join("");
+  if(joinCtx)chipHtml+='<div style="flex-basis:100%;text-align:center;font-size:11.5px;color:#cbbd9c;letter-spacing:.14em">場景由房主決定，連上後自動同步</div>';
+  chips.innerHTML=chipHtml;
+  chips.querySelectorAll(".stageChip").forEach(function(chip){
+    var pickStage=function(){
+      var now=Date.now();
+      if(now-(chip._pickAt||0)<400)return;
+      chip._pickAt=now;
+      ensureAudio();selection.stageChoice=chip.getAttribute("data-stage");
+      renderCharSelect();
+    };
+    chip.addEventListener("pointerdown",pickStage);
+    chip.addEventListener("click",pickStage);
+  });
+  var sub=$("charConfirmSub");
+  if(sub)sub.textContent="以"+charById(selection.selected).name+"出戰";
+}
+function openCharSelect(context,onConfirm){
+  ensureAudio();
+  selection.context=context;
+  selection.selected=selection.myChar;
+  selection.pending=onConfirm;
+  $("charSelectSub").textContent=
+    context==="ai"?"單人對 AI・AI 隨機應戰":
+    context==="host"?"連線對戰・開房間（場景由你決定）":"連線對戰・加入房間";
+  $("btnCharConfirm").disabled=false;
+  renderCharSelect();
+  $("charSelect").classList.remove("hidden");
+}
+function closeCharSelect(){
+  $("charSelect").classList.add("hidden");
+  selection.pending=null;
+}
+$("btnCharBack").addEventListener("click",function(){ensureAudio();closeCharSelect();});
+$("btnCharConfirm").addEventListener("click",function(){
+  ensureAudio();tryFullscreen();
+  var id=selection.selected,cb=selection.pending;
+  selection.myChar=id;saveMyChar(id);
+  if(selection.context!=="join"){
+    selection.resolvedStageId=resolveStageChoice();
+    game.stageId=selection.resolvedStageId;
+  }
+  $("btnCharConfirm").disabled=true;
+  var sub=$("charConfirmSub");
+  if(sub)sub.textContent="角色載入中…";
+  if(cb)cb(id); /* cb 內部 waitForModels 後關閉選角並開戰/開房/加入 */
+});
+document.addEventListener("keydown",function(e){
+  if($("charSelect").classList.contains("hidden"))return;
+  if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
+  var idx=CHARACTERS.findIndex(function(c){return c.id===selection.selected;});
+  if(e.code==="ArrowRight"||e.code==="ArrowLeft"){
+    e.preventDefault();
+    idx=(idx+(e.code==="ArrowRight"?1:-1)+CHARACTERS.length)%CHARACTERS.length;
+    selection.selected=CHARACTERS[idx].id;renderCharSelect();
+  }else if(e.code==="Enter"||e.code==="Space"){
+    e.preventDefault();$("btnCharConfirm").click();
+  }else if(e.code==="Escape"){
+    closeCharSelect();
+  }
+});
+$("btnAI").addEventListener("click",function(){
+  tryFullscreen();
+  openCharSelect("ai",function(id){
+    leaveNet();
+    var aiId=randomOtherChar(id);
+    applyCharacters(id,aiId);
+    applyStage(game.stageId);
+    waitForModels(function(){
+      closeCharSelect();
+      startMatch("ai");
+    });
+  });
+});
 $("btnNet").addEventListener("click",function(){
   ensureAudio();
   showInAppWarn();
@@ -3499,9 +4726,14 @@ $("btnNet").addEventListener("click",function(){
   if(np.classList.contains("open"))np.scrollIntoView({block:"nearest",behavior:"smooth"});
 });
 (function initNickAndMute(){
+  selection.myChar=loadMyChar();
+  selection.selected=selection.myChar;
+  net.myChar=selection.myChar;
+  net.peerChar=randomOtherChar(selection.myChar);
+  applyCharacters(selection.myChar,net.peerChar);
   var savedNick=loadNick();
   if(savedNick){$("nickInput").value=savedNick;net.myNick=savedNick;
-    setFighterNames(savedNick,"緋衣客");}
+    setFighterNames(savedNick,charById(net.peerChar).name);}
   try{muted=getRoomBackend().store.getItem("shuangjian.mute.v1")==="1";}catch(e){}
   $("btnMute").textContent=muted?"♪ 聲音關":"♪ 聲音開";
 })();
@@ -3513,14 +4745,42 @@ $("nickInput").addEventListener("input",function(e){
 });
 $("nickInput").addEventListener("keydown",function(e){e.stopPropagation();});
 $("btnMute").addEventListener("click",function(){ensureAudio();setMuted(!muted);});
-$("btnCreate").addEventListener("click",function(){tryFullscreen();createRoom();});
+$("btnCreate").addEventListener("click",function(){
+  tryFullscreen();
+  openCharSelect("host",function(id){
+    net.myChar=id;net.peerChar=randomOtherChar(id);
+    applyCharacters(id,net.peerChar);
+    applyStage(game.stageId);
+    waitForModels(function(){
+      closeCharSelect();
+      createRoom();
+    });
+  });
+});
 $("btnCloseRoom").addEventListener("click",function(){ensureAudio();closeRoom();});
-$("btnJoin").addEventListener("click",function(){tryFullscreen();joinRoom($("roomInput").value);});
+function requestJoin(){
+  tryFullscreen();
+  var code=sanitizeRoomCode($("roomInput").value);
+  if(code.length!==6){
+    netMsg('<span class="err">房號是 6 碼，請輸入朋友給你的完整房號。</span>');
+    return;
+  }
+  openCharSelect("join",function(id){
+    net.myChar=id;
+    if(!net.peerChar)net.peerChar=randomOtherChar(id);
+    applyCharacters(net.peerChar,id);
+    waitForModels(function(){
+      closeCharSelect();
+      joinRoom(code);
+    });
+  });
+}
+$("btnJoin").addEventListener("click",requestJoin);
 $("roomInput").addEventListener("input",function(e){
   e.target.value=sanitizeRoomCode(e.target.value);
 });
 $("roomInput").addEventListener("keydown",function(e){
-  if(e.key==="Enter")joinRoom($("roomInput").value);
+  if(e.key==="Enter")requestJoin();
   e.stopPropagation();
 });
 function copyTextToClipboard(text,done){
@@ -3543,10 +4803,10 @@ $("btnCopyCode").addEventListener("click",function(){
 });
 $("btnCopyInvite").addEventListener("click",function(){
   var code=net.code;if(!code)return;
-  var text="來玩雙劍X戰，連線 PK！房主「"+(net.myNick||"青衫客")+"」房號："+code+"\n"+
-    "玩法：開啟遊戲 → 點「連線對戰」→ 輸入房號 → 點「加入」，連上就自動開戰，先贏兩回合。\n"+
+  var text="來玩雙劍X戰，連線 PK！房主「"+(net.myNick||charById(net.myChar||selection.myChar).name)+"」房號："+code+"\n"+
+    "玩法：開啟遊戲 → 點「連線對戰」→ 輸入房號 → 點「加入」→ 選你的劍客，連上就自動開戰，先贏兩回合。\n"+
     "注意：請用 Safari／Chrome 開啟連結，不要用 LINE 內建瀏覽器；連不上時換個網路再按一次加入。\n"+
-    "操作：A/D 移動、W 跳躍、S 格擋、F 輕擊連段、G 重擊、H 閃避翻滾（有無敵幀）、R 氣滿大招；手機用左下搖桿＋右下按鈕。\n"+
+    "操作：A/D 移動、W 跳躍、S 格擋、F 輕擊連段、G 重擊、H 閃避翻滾（全程無敵、往前翻可穿過對手繞背）、R 氣滿大招；手機用左下搖桿＋右下按鈕。\n"+
     "也可以把 ?room="+code+" 加在遊戲連結後面開啟，會自動帶入房號。";
   copyTextToClipboard(text,function(){$("btnCopyInvite").textContent="已複製邀請文字";});
 });
@@ -3556,11 +4816,16 @@ $("btnNetLostHome").addEventListener("click",function(){
 $("btnRematch").addEventListener("click",function(){
   tryFullscreen();
   if(game.mode==="net-host"){
+    applyCharacters(net.myChar,net.peerChar);
     startMatch("net-host");
-    if(net.conn&&net.conn.open){try{net.conn.send({type:"start",nick:net.myNick});}catch(e){}sendSnapshot();}
+    if(net.conn&&net.conn.open){
+      try{net.conn.send({type:"start",nick:net.myNick,charId:net.myChar,
+        peerCharId:net.peerChar,stageId:game.stageId});}catch(e){}
+      sendSnapshot();
+    }
   }else if(game.mode==="net-guest"){
     if(net.conn&&net.conn.open){
-      try{net.conn.send({type:"rematch"});}catch(e){}
+      try{net.conn.send({type:"rematch",charId:net.myChar||selection.myChar});}catch(e){}
       $("endSub").textContent="已送出再戰請求，等待房主開局…";
     }else{
       returnToMenu("連線已中斷");
@@ -3721,6 +4986,7 @@ function updateFighterVisual(f,foe,dt,time){
       /* roll start: forward = dust burst at feet; backflip = ring + lift */
       spawnDust(f.x,PLATFORM_Y+0.06,f.rollBack?4:7,1.5,1.0,0.32);
       spawnGroundRing(f.x,f.cfg.trail,false);
+      spawnRing(f.x,PLATFORM_Y+f.y+1.0,0.3,0x8ff0b3); /* 無敵幀光圈 */
       if(!reducedMotion){spawnSpeedLines(f);fovPunch=Math.max(fovPunch,1.7);}
       spawnGhost(f);f.streakT=0;
     }
@@ -3807,7 +5073,7 @@ function updateFighterVisual(f,foe,dt,time){
      while rolling (or otherwise invulnerable) the body goes semi-transparent
      with a pulsing trail-coloured emissive so i-frames read at a glance */
   var invulnFx=f.state==="dodge"||(f.invuln>0&&game.phase==="fight");
-  var wantAlpha=invulnFx?0.6:1;
+  var wantAlpha=invulnFx?0.45:1; /* 無敵翻滾明顯半透明 */
   f.dodgeAlpha=lerp(f.dodgeAlpha,wantAlpha,1-Math.exp(-18*dt));
   if(f.flash>0)f.flash=Math.max(0,f.flash-dt*2.0); /* 閃白拉長到約 0.5 秒 */
   if(f.mats.length&&(f.flash>0||f.flashWas||invulnFx||f.dodgeAlpha<0.995)){
@@ -3869,6 +5135,7 @@ function updateFighterVisual(f,foe,dt,time){
 function updateFighter(f,foe,dt,time){
   f.t+=dt;
   if(f.invuln>0)f.invuln-=dt;
+  if(f.dodgeCd>0)f.dodgeCd-=dt;
   if(f.bufferT>0){f.bufferT-=dt;if(f.bufferT<=0)f.buffered=null;}
   /* pressed actions */
   for(var act in f.input.pressed){
@@ -3916,8 +5183,18 @@ function updateFighter(f,foe,dt,time){
       break;
     }
     case "dodge":
-      f.vx=lerp(f.vx,0,1-Math.exp(-3.2*dt));
-      if(f.t>=0.55)setState(f,"idle");
+      /* 前滾衰減較慢，確保完整越過對手身位；後空翻維持原本手感 */
+      f.vx=lerp(f.vx,0,1-Math.exp(-(f.rollBack?3.2:2.9)*dt));
+      if(f.t>=0.55){
+        /* 落地自動轉向面對對手（穿到背後立刻能出招繞背），短硬直防連翻 */
+        if(Math.abs(foe.x-f.x)>0.05)f.facing=foe.x>f.x?1:-1;
+        f.vx*=0.3;
+        setState(f,"rollRecover");
+      }
+      break;
+    case "rollRecover":
+      f.vx=lerp(f.vx,0,1-Math.exp(-8*dt));
+      if(f.t>=0.18)setState(f,"idle");
       break;
     case "jump": {
       var mv2=(game.phase==="fight")?f.input.move:0;
@@ -3959,7 +5236,7 @@ function updateFighter(f,foe,dt,time){
   }
   f.x=clamp(f.x+f.vx*dt,-ARENA_X,ARENA_X);
   /* facing */
-  if((f.state==="idle"||f.state==="walk"||f.state==="block")&&game.phase!=="menu"){
+  if((f.state==="idle"||f.state==="walk"||f.state==="block"||f.state==="rollRecover")&&game.phase!=="menu"){
     var d=foe.x-f.x;
     if(Math.abs(d)>0.05)f.facing=d>0?1:-1;
   }
@@ -3968,26 +5245,79 @@ function updateFighter(f,foe,dt,time){
 function separateFighters(){
   var a=fighters[0],b=fighters[1];
   if(a.state==="down"||b.state==="down"||a.state==="ko"||b.state==="ko")return;
+  /* 翻滾中取消身體碰撞：前滾可穿過對手到另一側，不被推回來 */
+  if(a.state==="dodge"||b.state==="dodge")return;
   if(Math.abs(a.y-b.y)>0.9)return;
   var dx=b.x-a.x,min=0.74;
-  if(Math.abs(dx)<min){
-    var push=(min-Math.abs(dx))/2*(dx>=0?1:-1);
-    a.x=clamp(a.x-push,-ARENA_X,ARENA_X);
-    b.x=clamp(b.x+push,-ARENA_X,ARENA_X);
+  if(Math.abs(dx)>=min)return;
+  /* 落地硬直中若還與對手重疊：沿翻滾方向補完穿越，對手不動 */
+  var rec=a.state==="rollRecover"?a:(b.state==="rollRecover"?b:null);
+  if(rec){
+    var foe=rec===a?b:a;
+    var dir=rec.dodgeDir||rec.facing;
+    rec.x=clamp(foe.x+dir*min,-ARENA_X,ARENA_X);
+    return;
   }
+  var push=(min-Math.abs(dx))/2*(dx>=0?1:-1);
+  a.x=clamp(a.x-push,-ARENA_X,ARENA_X);
+  b.x=clamp(b.x+push,-ARENA_X,ARENA_X);
 }
 
-/* ================= Post-processing (desktop bloom) ================= */
+/* ================= Post-processing：輕量 Bloom（手機也開） =================
+   Bloom 以 bloomScale 半解析度以下渲染、強度克制；畫質檔位決定開關。
+   applyGfxTier 一次套用 pixelRatio/Bloom/陰影/各向異性/地面反射。 */
 var composer=null,bloomPass=null;
-if(QUALITY==="desktop"&&!SOFTWARE_GL&&THREE.EffectComposer&&THREE.UnrealBloomPass){
+function buildComposer(){
+  if(composer){
+    try{composer.passes.forEach(function(ps){if(ps.dispose)ps.dispose();});}catch(e){}
+    try{if(composer.renderTarget1)composer.renderTarget1.dispose();
+        if(composer.renderTarget2)composer.renderTarget2.dispose();}catch(e){}
+    composer=null;bloomPass=null;
+  }
+  var tier=gfxTier();
+  if(SOFTWARE_GL||!tier.bloom||!THREE.EffectComposer||!THREE.UnrealBloomPass)return;
   try{
     composer=new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene,camera));
-    bloomPass=new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth/2,window.innerHeight/2),0.68,0.55,0.52);
+    bloomPass=new THREE.UnrealBloomPass(
+      new THREE.Vector2(Math.max(2,window.innerWidth*tier.bloomScale|0),
+                        Math.max(2,window.innerHeight*tier.bloomScale|0)),
+      tier.bloomStrength,0.55,QUALITY==="desktop"?0.52:0.6);
     composer.addPass(bloomPass);
     if(THREE.OutputPass)composer.addPass(new THREE.OutputPass());
-  }catch(e){composer=null;}
+    composer.setSize(window.innerWidth,window.innerHeight);
+    if(bloomPass.setSize)bloomPass.setSize(
+      Math.max(2,window.innerWidth*tier.bloomScale|0),
+      Math.max(2,window.innerHeight*tier.bloomScale|0));
+  }catch(e){composer=null;bloomPass=null;}
 }
+function applyGfxTier(idx,save){
+  gfxTierIdx=clamp(idx,0,GFX_TIERS.length-1);
+  var tier=gfxTier();
+  if(save)saveGfxTier();
+  renderer.setPixelRatio(SOFTWARE_GL?0.65:gfxPixelRatio());
+  if(sun.shadow.mapSize.x!==tier.shadow){
+    sun.shadow.mapSize.set(tier.shadow,tier.shadow);
+    if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}
+  }
+  var aniso=Math.min(tier.aniso,renderer.capabilities.getMaxAnisotropy());
+  for(var k in texClones)texClones[k].forEach(function(t){
+    t.anisotropy=aniso;t.needsUpdate=true;
+  });
+  if(typeof fighters!=="undefined")fighters.forEach(function(f){
+    (f.mats||[]).forEach(function(m){
+      if(m.map){m.map.anisotropy=aniso;m.map.needsUpdate=true;}
+    });
+  });
+  (stageFx.reflectMats||[]).forEach(function(r){
+    r.mat.envMapIntensity=tier.reflect?r.env:0.35;
+    r.mat.roughness=tier.reflect?r.rough:Math.min(1,r.rough+0.3);
+  });
+  buildComposer();
+  resize();
+  return tier;
+}
+buildComposer();
 
 function resize(){
   var w=window.innerWidth,h=window.innerHeight;
@@ -3996,7 +5326,11 @@ function resize(){
   camera.fov=camera.aspect<0.62?66:(camera.aspect<1.05?54:42);
   window.__baseFov=camera.fov;
   camera.updateProjectionMatrix();
-  if(composer)composer.setSize(w,h);
+  if(composer){
+    composer.setSize(w,h);
+    if(bloomPass&&bloomPass.setSize)bloomPass.setSize(
+      Math.max(2,w*gfxTier().bloomScale|0),Math.max(2,h*gfxTier().bloomScale|0));
+  }
 }
 window.addEventListener("resize",resize);
 window.addEventListener("orientationchange",function(){
@@ -4010,7 +5344,7 @@ resize();
 var clock=new THREE.Clock();
 var lastWinW=window.innerWidth,lastWinH=window.innerHeight;
 var elapsed=0,demoT=2.2,demoAlt=0,hudT=1;
-var fpsAcc=0,fpsN=0,fpsWatchT=0,downgraded=false;
+var fpsAcc=0,fpsN=0,fpsWatchT=0,gfxCooldown=0,gfxGoodWindows=0;
 var camX=0,camDist=10.5;
 function frame(){
   requestAnimationFrame(frame);
@@ -4020,14 +5354,22 @@ function frame(){
     if(window.innerWidth!==lastWinW||window.innerHeight!==lastWinH){
       lastWinW=window.innerWidth;lastWinH=window.innerHeight;resize();
     }
-    /* fps watchdog: downgrade once if struggling */
-    if(!downgraded&&game.phase==="fight"){
+    /* FPS 監測：卡頓逐檔降級（記住裝置等級），流暢緩慢升回。
+       只在戰鬥中量測，不影響連線同步與輸入延遲。 */
+    if(gfxCooldown>0)gfxCooldown-=realDt;
+    if(!SOFTWARE_GL&&game.phase==="fight"&&gfxCooldown<=0){
       fpsAcc+=realDt;fpsN++;fpsWatchT+=realDt;
-      if(fpsWatchT>3){
-        if(fpsAcc/Math.max(1,fpsN)>0.026){
-          downgraded=true;composer=null;
-          renderer.setPixelRatio(1.15);resize();
-        }
+      if(fpsWatchT>=2.5&&fpsN>20){
+        var avgMs=fpsAcc/fpsN*1000;
+        if(avgMs>21&&gfxTierIdx<GFX_TIERS.length-1){
+          applyGfxTier(gfxTierIdx+1,true);
+          gfxCooldown=4;gfxGoodWindows=0;
+        }else if(avgMs<12.5&&gfxTierIdx>0){
+          if(++gfxGoodWindows>=3){
+            applyGfxTier(gfxTierIdx-1,true);
+            gfxCooldown=6;gfxGoodWindows=0;
+          }
+        }else gfxGoodWindows=0;
         fpsAcc=0;fpsN=0;fpsWatchT=0;
       }
     }
@@ -4123,10 +5465,12 @@ function frame(){
     document.getElementById("flash").style.opacity=String(reducedMotion?0:flashLevel*0.55);
     fovPunch*=Math.exp(-6.5*realDt);
     bloomPulse*=Math.exp(-5.5*realDt);
-    if(bloomPass)bloomPass.strength=0.68+bloomPulse*1.5;
-    hudT+=realDt;if(hudT>0.09){hudT=0;updateHUD();}
+    if(bloomPass)bloomPass.strength=gfxTier().bloomStrength+bloomPulse*1.1;
+    hudT+=realDt;if(hudT>0.09){hudT=0;updateHUD();updateBGM();}
 
     /* ambient life */
+    if(!reducedMotion)for(var ui=0;ui<stageFx.updates.length;ui++)
+      stageFx.updates[ui](elapsed);
     for(var bi=0;bi<banners.length;bi++){
       banners[bi].rotation.y=Math.sin(elapsed*0.9+bi*2.1)*0.14;
       banners[bi].rotation.x=Math.sin(elapsed*0.7+bi)*0.03;
@@ -4135,14 +5479,14 @@ function frame(){
       var L=lanternLights[li];
       L.light.intensity=L.base*(0.88+0.12*Math.sin(elapsed*9+L.seed)+0.05*Math.sin(elapsed*23+L.seed*3));
     }
-    var mp=moteGeo.attributes.position.array;
-    for(var i=0;i<moteCount;i++){
+    var mp=stageFx.moteGeo?stageFx.moteGeo.attributes.position.array:null;
+    for(var i=0;mp&&i<stageFx.moteCount;i++){
       mp[i*3]+=Math.sin(elapsed*0.4+i)*0.0012-0.0016;
       mp[i*3+1]+=0.0018+Math.sin(elapsed+i*1.7)*0.0008;
       if(mp[i*3+1]>5.8)mp[i*3+1]=0.2;
       if(mp[i*3]<-11.5)mp[i*3]=11.5;
     }
-    moteGeo.attributes.position.needsUpdate=true;
+    if(stageFx.moteGeo)stageFx.moteGeo.attributes.position.needsUpdate=true;
 
     /* camera */
     var mid=(fighters[0].x+fighters[1].x)/2;
@@ -4209,7 +5553,16 @@ window.__fight={fighters:fighters,game:game,startMatch:startMatch,tryAction:tryA
   onNetDisconnect:onNetDisconnect,returnToMenu:returnToMenu,impactFeedback:impactFeedback,
   camKick:camKick,SONG:SONG,
   MOVES:MOVES,actionFor:actionFor,loadBoard:loadBoard,renderBoard:renderBoard,
-  recordMatchResult:recordMatchResult,toggleBoard:toggleBoard};
+  recordMatchResult:recordMatchResult,toggleBoard:toggleBoard,
+  CHARACTERS:CHARACTERS,STAGES:STAGES,selection:selection,
+  applyCharacters:applyCharacters,applyStage:applyStage,
+  openCharSelect:openCharSelect,closeCharSelect:closeCharSelect,
+  separateFighters:separateFighters,BGM:BGM,updateBGM:updateBGM,
+  currentStageId:function(){return currentStageId;},
+  GFX:{tiers:GFX_TIERS,tier:function(){return gfxTier();},
+    tierIdx:function(){return gfxTierIdx;},apply:applyGfxTier,
+    bloom:function(){return !!composer;},
+    pixelRatio:function(){return renderer.getPixelRatio();}}};
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){setTimeout(bootGame,0);});
 else setTimeout(bootGame,0);

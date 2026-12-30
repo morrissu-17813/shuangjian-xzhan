@@ -23,7 +23,7 @@
   #gl{position:fixed;inset:0;width:100%;height:100%;height:100dvh;touch-action:none}
   #gl canvas{display:block;width:100%!important;height:100%!important;touch-action:none}
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:3;
-    background:radial-gradient(ellipse at 50% 42%,transparent 55%,rgba(5,3,10,.55) 100%)}
+    background:radial-gradient(ellipse at 50% 42%,transparent 47%,rgba(5,3,10,.62) 100%)}
   .bar{position:fixed;left:0;right:0;height:0;background:#000;z-index:6;transition:height .28s ease;pointer-events:none}
   #barTop{top:0}#barBot{bottom:0}
   body.cine .bar{height:7vh}
@@ -32,6 +32,18 @@
     display:flex;align-items:flex-start;gap:10px}
   .side{flex:1;min-width:0}
   .side.right{text-align:right}
+  .hudRow{display:flex;gap:9px;align-items:flex-start}
+  .side.right .hudRow{flex-direction:row-reverse}
+  .hudMain{flex:1;min-width:0}
+  .hudAvatar{position:relative;flex:0 0 auto;width:clamp(40px,7vw,58px);height:clamp(40px,7vw,58px);
+    border:1.5px solid var(--gold);outline:1px solid rgba(0,0,0,.7);outline-offset:2px;
+    background:linear-gradient(160deg,#2c4a4a,#17121c);overflow:hidden;
+    box-shadow:0 4px 14px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,240,200,.25)}
+  .hudAvatar img{width:100%;height:100%;object-fit:cover;object-position:center 22%;display:block}
+  .hudAvatar.mirror{border-color:#ffe9b0;box-shadow:0 0 0 1px #9a7c3f,0 0 14px rgba(232,196,118,.65)}
+  .hudAvatar .mirrorTag{display:none;position:absolute;right:0;bottom:0;background:rgba(20,14,4,.88);
+    color:#ffe9b0;font-size:10px;font-weight:900;letter-spacing:.1em;padding:1px 4px}
+  .hudAvatar.mirror .mirrorTag{display:block}
   .pname{font-weight:900;font-size:clamp(13px,2.4vw,20px);letter-spacing:.18em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px #000}
   .pname .who{font-size:.62em;letter-spacing:.2em;opacity:.85;margin:0 .4em}
   .side.left .pname{color:var(--p1)} .side.right .pname{color:var(--p2)}
@@ -346,7 +358,56 @@
   #combo .d{font-size:13px;letter-spacing:.24em;color:#ffd76a;text-shadow:0 2px 6px #000;margin-top:1px}
   #combo.pop .n{animation:comboPop .2s cubic-bezier(.16,1.7,.3,1)}
   @keyframes comboPop{0%{transform:scale(1.55)}100%{transform:scale(1)}}
-  @media (prefers-reduced-motion:reduce){ .bar{transition:none} }
+  /* ===== 選角畫面（角色池清單驅動，新增角色自動多一張卡） ===== */
+  #charSelect{z-index:11;background:linear-gradient(180deg,rgba(8,5,14,.55),rgba(8,5,14,.9));
+    padding:14px 14px calc(14px + var(--bottom-pad))}
+  #charSelect .panel{max-width:760px;background:rgba(10,8,15,.92)}
+  #charSelect h2{text-align:center;font-weight:900;font-size:clamp(26px,6vw,40px);
+    letter-spacing:.34em;text-indent:.34em;color:#ffe9b0;text-shadow:0 0 26px rgba(232,196,118,.55)}
+  #charSelectSub{text-align:center;font-size:13px;letter-spacing:.28em;color:var(--gold);margin:5px 0 14px}
+  #charGrid{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+  .charCard{flex:1 1 220px;max-width:330px;min-width:min(240px,100%);cursor:pointer;text-align:left;
+    font-family:inherit;color:var(--ink);padding:0;overflow:hidden;position:relative;
+    border:1.5px solid rgba(232,196,118,.45);background:rgba(0,0,0,.45);
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.65),0 12px 30px rgba(0,0,0,.55);
+    transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,filter .16s ease;
+    filter:saturate(.82) brightness(.86)}
+  .charCard .portrait{display:block;width:100%;aspect-ratio:1/1;object-fit:cover;object-position:center 20%;
+    background:linear-gradient(160deg,#2c4a4a,#17121c)}
+  .charCard .cardBody{padding:11px 14px 13px}
+  .charCard .cname{font-size:24px;font-weight:900;letter-spacing:.3em;color:#ffe9b0}
+  .charCard .cstyle{font-size:12.5px;letter-spacing:.16em;color:var(--acc,#e8c476);margin:3px 0 9px;line-height:1.6}
+  .statRow{display:flex;align-items:center;gap:8px;font-size:11.5px;letter-spacing:.18em;color:#d8c9a4;margin-top:4px}
+  .statRow .sl{flex:0 0 3.2em}
+  .statBar{flex:1;height:6px;background:rgba(255,255,255,.13);border:1px solid rgba(232,196,118,.35)}
+  .statBar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc,#e8c476),#ffe9b0)}
+  .charCard .pickTag{position:absolute;top:10px;right:10px;background:rgba(20,14,4,.88);color:#ffe9b0;
+    border:1px solid var(--gold);font-size:12px;font-weight:900;letter-spacing:.24em;padding:4px 9px 4px 12px;
+    opacity:0;transform:translateY(-4px);transition:opacity .16s ease,transform .16s ease}
+  .charCard.selected{border-color:var(--gold);filter:none;transform:scale(1.035);
+    box-shadow:0 0 0 1px rgba(232,196,118,.7),0 0 30px rgba(232,196,118,.45),0 16px 36px rgba(0,0,0,.65)}
+  .charCard.selected .pickTag{opacity:1;transform:none}
+  @media (hover:hover){.charCard:hover{filter:none;border-color:rgba(232,196,118,.85)}}
+  #stageRow{margin-top:15px;border:1px solid rgba(232,196,118,.4);background:rgba(0,0,0,.35);padding:10px 12px}
+  #stageRow .stageTitle{text-align:center;font-size:13px;letter-spacing:.34em;text-indent:.34em;color:var(--gold);margin-bottom:9px}
+  #stageChips{display:flex;gap:9px;flex-wrap:wrap;justify-content:center}
+  .stageChip{font-family:inherit;cursor:pointer;color:var(--ink);background:rgba(232,196,118,.08);
+    border:1px solid rgba(232,196,118,.5);padding:8px 16px;font-size:14px;letter-spacing:.18em;min-height:42px}
+  .stageChip small{display:block;font-size:10.5px;color:#cbbd9c;letter-spacing:.12em;margin-top:2px}
+  .stageChip.selected{border-color:var(--gold);background:rgba(232,196,118,.24);color:#ffe9b0;
+    box-shadow:0 0 16px rgba(232,196,118,.4)}
+  .stageChip:disabled{opacity:.45;cursor:default}
+  #charSelectBtns{display:flex;gap:12px;flex-wrap:wrap;margin-top:15px}
+  #charSelectBtns .modeBtn{flex:1 1 180px}
+  #btnCharConfirm{flex:2 1 240px}
+  @media (max-width:640px){
+    .charCard{flex-basis:calc(50% - 7px);min-width:0}
+    .charCard .cname{font-size:19px}
+    .charCard .cardBody{padding:9px 10px 11px}
+    .statRow{font-size:10.5px;gap:5px}
+    #charGrid{gap:10px}
+  }
+  @media (prefers-reduced-motion:reduce){ .bar{transition:none} .charCard{transition:none} }
 </style>
 </head>
 <body>
@@ -354,19 +415,25 @@
 <div id="vignette"></div>
 <div class="bar" id="barTop"></div><div class="bar" id="barBot"></div>
 <div id="hud">
-  <div class="side left">
+  <div class="side left"><div class="hudRow">
+    <div class="hudAvatar" id="avatarWrap1"><img id="avatar1" alt="左方劍客頭像"><span class="mirrorTag">鏡</span></div>
+    <div class="hudMain">
     <div class="pname"><span id="name1">青衫客</span><span class="who" id="who1">P1</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost1"></div><div class="hpfill" id="hp1"></div></div>
     <div class="qiwrap"><div class="qifill" id="qi1"></div></div>
     <div class="pips"><div class="pip" id="pip10"></div><div class="pip" id="pip11"></div></div>
-  </div>
+    </div>
+  </div></div>
   <div id="timer">60<small>回合</small></div>
-  <div class="side right">
+  <div class="side right"><div class="hudRow">
+    <div class="hudAvatar" id="avatarWrap2"><img id="avatar2" alt="右方劍客頭像"><span class="mirrorTag">鏡</span></div>
+    <div class="hudMain">
     <div class="pname"><span class="who" id="who2">AI</span><span id="name2">緋衣客</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost2"></div><div class="hpfill" id="hp2"></div></div>
     <div class="qiwrap"><div class="qifill" id="qi2"></div></div>
     <div class="pips"><div class="pip" id="pip20"></div><div class="pip" id="pip21"></div></div>
-  </div>
+    </div>
+  </div></div>
 </div>
 <div id="flash"></div>
 <div id="netStatus"><span class="dot"></span><span id="netStatusText">連線中…</span></div>
@@ -386,11 +453,11 @@
       <label for="nickInput">你的暱稱</label>
       <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
     </div>
-    <div class="nickHint">暱稱會顯示在血條上方：單人對 AI 你是青衫客、連線開房你是青衫客（房主）、加入你是緋衣客，雙方暱稱都會同步顯示，方便辨認彼此。暱稱會記在這台裝置。</div>
+    <div class="nickHint">暱稱會顯示在血條上方。選「單人對 AI」或「連線對戰」後先選你的劍客（同角色鏡像對戰也可以），雙方暱稱與角色都會同步顯示。暱稱會記在這台裝置。</div>
     <div class="modes">
-      <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>青衫客出劍，緋衣客由 AI 操控<br>手機觸控亦可遊玩</span></button>
+      <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>先選劍客，AI 隨機應戰<br>手機觸控亦可遊玩</span></button>
       <button class="modeBtn" id="btnNet" disabled><b>連線對戰</b><span>開房間取得房號，朋友輸入房號加入<br>手機亦可</span></button>
-      <button class="modeBtn" id="btnBoard"><b>生死榜</b><span>青衫客・緋衣客勝敗與死亡排行<br>暱稱／勝率／死亡次數</span></button>
+      <button class="modeBtn" id="btnBoard"><b>生死榜</b><span>各角色勝敗與死亡排行<br>暱稱／勝率／死亡次數</span></button>
     </div>
     <div id="boardPanel">
       <h3>生 死 榜</h3>
@@ -401,10 +468,10 @@
     <div id="netPanel">
       <h3>連線對戰</h3>
       <div class="netRow">
-        <button class="modeBtn" id="btnCreate"><b>開房間</b><span>你是青衫客（房主）</span></button>
+        <button class="modeBtn" id="btnCreate"><b>開房間</b><span>選角後開房（你是房主，場景由你決定）</span></button>
         <div class="netJoin">
           <input id="roomInput" maxlength="14" placeholder="輸入房號" autocomplete="off" autocapitalize="characters" spellcheck="false">
-          <button class="modeBtn" id="btnJoin"><b>加入</b><span>你是緋衣客</span></button>
+          <button class="modeBtn" id="btnJoin"><b>加入</b><span>選角後加入對戰</span></button>
         </div>
       </div>
       <div id="netMsg">開房後把 6 碼房號傳給朋友，對方輸入房號按「加入」就會自動開戰。<br>房號會記在這台裝置 2 小時，離開再回來會自動用同一房號重新開房等對手。</div>
@@ -430,11 +497,26 @@
     <div class="tips">
       <b>劍法要訣</b>：兩人劍路截然不同——<b>青衫客</b>沉穩重劍（蝴蝶穿花→回風拂柳→力劈華山、旋風斬擊倒、大招<b>流星趕月</b>五段突襲，青色劍氣）；
       <b>緋衣客</b>靈巧連段（緋燕掠影→紅綾雙刺雙段突刺→落英繽紛、緋月旋身三段旋斬、空中輕擊緋燕墜下劈、大招<b>緋月連斬</b>七段紅色劍光，攻速與移速更快、單段傷害較低）。
-      出招瞬間按格擋可<b>彈反</b>令對手失衡；閃避翻滾有無敵幀——<b>往前翻</b>是貼地前滾翻逼近，<b>往後翻</b>是後空翻拉開距離。命中與格擋累積<b>氣</b>，氣滿放大招。
+      出招瞬間按格擋可<b>彈反</b>令對手失衡；閃避翻滾<b>全程無敵</b>——<b>往前翻</b>貼地前滾翻可<b>穿過對手到背後</b>（落地自動轉向，繞背偷襲），攻擊落空會跳「閃避！」；<b>往後翻</b>是後空翻拉開距離。翻滾落地有短暫硬直，別貪翻。命中與格擋累積<b>氣</b>，氣滿放大招。
       連線對戰時雙方都用同一套按鍵操作自己的劍客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
     </div>
     <div class="rotateHint">橫向持機・戰場更寬</div>
     <div class="menuCredit">素材來源：場景 Poly Haven CC0 PBR＋HDRI・青衫客模型 Hunyuan3D-2.1 生成・緋衣客 Soldier（Mixamo，經 three.js 範例散布）・劍術動畫 Quaternius Universal Animation Library CC0・連線 WebRTC P2P・three.js 渲染</div>
+  </div>
+</div>
+<div class="overlay hidden" id="charSelect" role="dialog" aria-label="選擇劍客">
+  <div class="panel">
+    <h2>選擇劍客</h2>
+    <div id="charSelectSub">單人對 AI</div>
+    <div id="charGrid"></div>
+    <div id="stageRow">
+      <div class="stageTitle">對 戰 場 景</div>
+      <div id="stageChips"></div>
+    </div>
+    <div id="charSelectBtns">
+      <button class="modeBtn" id="btnCharBack"><b>返回</b><span>回主選單</span></button>
+      <button class="modeBtn" id="btnCharConfirm"><b>出劍</b><span id="charConfirmSub">以青衫客出戰</span></button>
+    </div>
   </div>
 </div>
 <div class="overlay hidden" id="endScreen">
@@ -444,7 +526,7 @@
     <div id="endSub">劍收鞘中，江湖再會</div>
     <div class="rowBtns">
       <button class="modeBtn" id="btnRematch"><b>再戰一場</b><span>同模式重新開局</span></button>
-      <button class="modeBtn" id="btnMenu"><b>回主選單</b><span>切換單人／連線</span></button>
+      <button class="modeBtn" id="btnMenu"><b>回主選單</b><span>重新選角／切換模式</span></button>
       <button class="modeBtn" id="btnBoardEnd"><b>生死榜</b><span>看勝敗與死亡排行</span></button>
     </div>
   </div>
@@ -969,8 +1051,8 @@ window.MeshoptDecoder = MeshoptDecoder;
    assets/game.js is shared verbatim between both hosts. */
 (function(){
 "use strict";
-var VERSION="shuangjian-assets-v1"; /* bump on ANY asset change */
-var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}};
+var VERSION="shuangjian-assets-v4"; /* bump on ANY asset change */
+var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
 var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/cover.webp",284],
   ["assets/fighter_qingshanke.glb",712],
@@ -985,6 +1067,10 @@ var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/wood_planks_grey_diff.jpg",148],
   ["assets/wood_planks_grey_nor_gl.jpg",124],
   ["assets/wood_planks_grey_rough.jpg",20],
+  ["assets/portrait_qing.webp",40],
+  ["assets/portrait_fei.webp",42],
+  ["assets/bgm_menu.mp3",836],
+  ["assets/bgm_battle.mp3",395],
   ["assets/peerjs.min.js",88]];
 var TIMEOUT_MS=30000;
 var entries={},totalKB=0,doneCount=0,cachedCount=0,failedCount=0,finished=false;
