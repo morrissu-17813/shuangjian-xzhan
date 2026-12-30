@@ -148,7 +148,7 @@ function parseHDR(buf){
   tex.needsUpdate=true;
   return tex;
 }
-fetch(window.__ASSETS["assets/sky_dusk_1k.hdr"]).then(function(r){return r.arrayBuffer();}).then(function(buf){
+fetch("assets/sky_dusk_1k.hdr").then(function(r){return r.arrayBuffer();}).then(function(buf){
   var tex=parseHDR(buf);
   scene.background=tex;
   if("backgroundIntensity" in scene)scene.backgroundIntensity=0.74;
@@ -162,7 +162,7 @@ function pbrSet(id,rx,ry){
   function load(kind,srgb){
     var key=id+"_"+kind;
     if(!texCache[key]){
-      var base=texLoader.load(window.__ASSETS["assets/"+key+".jpg"]);
+      var base=texLoader.load("assets/"+key+".jpg");
       base.wrapS=base.wrapT=THREE.RepeatWrapping;
       base.anisotropy=QUALITY==="desktop"?4:2;
       if(srgb)base.colorSpace=THREE.SRGBColorSpace;
@@ -411,7 +411,7 @@ function loadFighterModel(f){
   var loader=new THREE.GLTFLoader();
   /* models are meshopt-compressed (EXT_meshopt_compression) + 1K WebP textures */
   if(window.MeshoptDecoder&&loader.setMeshoptDecoder)loader.setMeshoptDecoder(window.MeshoptDecoder);
-  loader.load(window.__ASSETS[f.cfg.model],function(gltf){
+  loader.load(f.cfg.model,function(gltf){
     var model=gltf.scene;
     model.scale.setScalar(f.cfg.modelScale);
     if(f.cfg.modelY)model.position.y=f.cfg.modelY;
@@ -897,17 +897,66 @@ function burstLeaves(x,y,dir){
 }
 var flashLevel=0,fovPunch=0,bloomPulse=0;
 function screenFlash(v){flashLevel=Math.max(flashLevel,v);}
+/* 打擊感總開關：頓幀 + 方向性鏡頭衝擊（朝砍擊方向推、彈簧回彈）
+   + 震屏 + 閃白 + FOV punch，依傷害分三級。dir = 砍擊方向 ±1。 */
+var camKick={x:0,y:0,vx:0,vy:0};
+function impactFeedback(dir,dmg){
+  var tier=dmg>=14?2:(dmg>=10?1:0);
+  game.hitstop=Math.max(game.hitstop,[0.10,0.14,0.20][tier]);
+  if(!reducedMotion){
+    game.shake=Math.max(game.shake,[0.30,0.48,0.68][tier]);
+    camKick.vx+=(dir||1)*[1.5,2.4,3.4][tier];
+    camKick.vy+=[0.35,0.55,0.8][tier];
+    fovPunch=Math.max(fovPunch,[1.4,2.6,3.6][tier]);
+  }
+  screenFlash([0.34,0.5,0.68][tier]);
+  bloomPulse=Math.max(bloomPulse,[0.5,0.75,0.95][tier]);
+}
 
 /* ================= Audio (synthesized) ================= */
 var AC=null,masterGain=null,sfxGain=null,musicGain=null,muted=false;
+var reverbIn=null;
+function makeImpulse(dur,decay){
+  var sr=AC.sampleRate,n=Math.floor(sr*dur),buf=AC.createBuffer(2,n,sr);
+  for(var ch=0;ch<2;ch++){
+    var d=buf.getChannelData(ch),lp=0;
+    for(var i=0;i<n;i++){
+      var w=(Math.random()*2-1)*Math.pow(1-i/n,decay);
+      lp+=0.32*(w-lp); /* darken the tail: hall, not hiss */
+      d[i]=lp*1.6;
+    }
+  }
+  return buf;
+}
 function ensureAudio(){
   if(!AC){
     try{
       AC=new (window.AudioContext||window.webkitAudioContext)();
-      masterGain=AC.createGain();masterGain.gain.value=muted?0:0.9;
-      masterGain.connect(AC.destination);
-      sfxGain=AC.createGain();sfxGain.gain.value=0.9;sfxGain.connect(masterGain);
+      masterGain=AC.createGain();masterGain.gain.value=muted?0:0.95;
+      var comp=AC.createDynamicsCompressor();
+      comp.threshold.value=-14;comp.knee.value=18;comp.ratio.value=5;
+      comp.attack.value=0.003;comp.release.value=0.24;
+      masterGain.connect(comp);comp.connect(AC.destination);
+      /* 江湖空間感：程式生成的 convolver 殘響 + 短延遲回聲。
+         musicGain / sfxGain 是乾聲匯流排，同時送一份進殘響。 */
+      reverbIn=AC.createGain();reverbIn.gain.value=1;
+      var verb=AC.createConvolver();verb.buffer=makeImpulse(2.9,2.6);
+      var verbWet=AC.createGain();verbWet.gain.value=0.5;
+      var verbLp=AC.createBiquadFilter();verbLp.type="lowpass";verbLp.frequency.value=3400;
+      reverbIn.connect(verb);verb.connect(verbLp);verbLp.connect(verbWet);
+      verbWet.connect(masterGain);
+      var echo=AC.createDelay(1);echo.delayTime.value=0.31;
+      var echoFb=AC.createGain();echoFb.gain.value=0.3;
+      var echoLp=AC.createBiquadFilter();echoLp.type="lowpass";echoLp.frequency.value=2200;
+      var echoWet=AC.createGain();echoWet.gain.value=0.16;
+      reverbIn.connect(echo);echo.connect(echoLp);echoLp.connect(echoFb);
+      echoFb.connect(echo);echoLp.connect(echoWet);echoWet.connect(masterGain);
+      sfxGain=AC.createGain();sfxGain.gain.value=0.95;sfxGain.connect(masterGain);
+      var sfxSend=AC.createGain();sfxSend.gain.value=0.16;
+      sfxGain.connect(sfxSend);sfxSend.connect(reverbIn);
       musicGain=AC.createGain();musicGain.gain.value=0;musicGain.connect(masterGain);
+      var musSend=AC.createGain();musSend.gain.value=0.55;
+      musicGain.connect(musSend);musSend.connect(reverbIn);
     }catch(e){}
   }
   if(AC&&AC.state==="suspended"){try{var rp=AC.resume();if(rp&&rp.catch)rp.catch(function(){});}catch(e){}}
@@ -916,7 +965,7 @@ function ensureAudio(){
 function setMuted(m){
   muted=!!m;
   try{getRoomBackend().store.setItem("shuangjian.mute.v1",muted?"1":"0");}catch(e){}
-  if(masterGain&&AC)masterGain.gain.setTargetAtTime(muted?0:0.9,AC.currentTime,0.03);
+  if(masterGain&&AC)masterGain.gain.setTargetAtTime(muted?0:0.95,AC.currentTime,0.03);
   var b=document.getElementById("btnMute");
   if(b)b.textContent=muted?"♪ 聲音關":"♪ 聲音開";
 }
@@ -945,33 +994,41 @@ function noiseBurst(dur,filterFreq,vol,type,sweepTo){
 }
 var SFX={
   swing:function(heavy,sharp){
-    /* blade whoosh: band sweep down + airy high hiss + body tone;
-       緋衣客's lighter blade whistles higher and shorter */
-    var m=sharp?1.45:1;
-    noiseBurst(heavy?0.3:0.19,(heavy?2600:3400)*m,heavy?0.26:0.17,"bandpass",(heavy?380:640)*m);
-    noiseBurst(heavy?0.22:0.14,5200*m,heavy?0.1:0.07,"highpass",2400*m);
-    tone((heavy?220:330)*m,heavy?0.24:0.15,"triangle",heavy?0.09:0.05,(heavy?96:150)*m);
+    /* blade whoosh: band sweep down + airy hiss + body tone; pitch
+       randomised per swing so consecutive cuts never sound cloned.
+       緋衣客's lighter blade whistles higher and shorter. */
+    var m=(sharp?1.4:1)*(0.92+Math.random()*0.18);
+    noiseBurst(heavy?0.3:0.19,(heavy?2400:3100)*m,heavy?0.3:0.2,"bandpass",(heavy?340:560)*m);
+    noiseBurst(heavy?0.2:0.13,4600*m,heavy?0.08:0.055,"highpass",2200*m);
+    tone((heavy?210:315)*m,heavy?0.24:0.15,"triangle",heavy?0.11:0.065,(heavy?92:142)*m);
   },
   hit:function(heavy){
-    /* layered impact: steel bite + body thump + sub + inharmonic clang */
-    noiseBurst(0.1,3800,0.24,"highpass",1800);
-    noiseBurst(0.18,900,heavy?0.3:0.2,"bandpass",220);
-    tone(heavy?132:196,0.2,"triangle",0.3,48);
-    tone(heavy?58:82,heavy?0.4:0.24,"sine",heavy?0.34:0.2,34);
-    tone(1244,heavy?0.22:0.13,"sine",heavy?0.07:0.045,1180);
-    tone(1866,heavy?0.16:0.09,"sine",heavy?0.05:0.03,1740);
-    if(heavy)tone(2489,0.2,"sine",0.04,2320);
+    /* 打擊感核心：中頻「肉感」衝擊（150–400Hz，手機喇叭放得出來）
+       + 低頻體感 + 隨機音高金屬層，每一刀都不一樣。 */
+    var r=0.9+Math.random()*0.22;
+    noiseBurst(0.07,2100*r,heavy?0.34:0.26,"bandpass",700*r);      /* 斬入瞬態 */
+    noiseBurst(0.16,820*r,heavy?0.36:0.26,"bandpass",200);          /* 肉感噪聲 */
+    tone((heavy?205:262)*r,0.16,"triangle",heavy?0.42:0.32,(heavy?72:96)*r); /* 中頻肉 */
+    tone((heavy?132:164)*r,0.22,"sine",heavy?0.4:0.28,52);          /* 胸腔體感 */
+    tone(heavy?62:78,heavy?0.42:0.26,"sine",heavy?0.3:0.18,34);     /* sub 墊底 */
+    tone(1175*r,heavy?0.24:0.15,"sine",heavy?0.075:0.05,1108*r);    /* 鋼口 */
+    tone(1760*r,heavy?0.17:0.1,"sine",heavy?0.05:0.032,1650*r);
+    if(heavy)tone(2349*r,0.2,"sine",0.04,2200*r);
   },
   block:function(){
-    /* steel on steel: bright partials + metallic scrape */
-    tone(1560,0.18,"square",0.05,1180);tone(2340,0.14,"sine",0.06,1980);
-    tone(3120,0.1,"sine",0.04,2860);tone(4680,0.07,"sine",0.025,4200);
-    noiseBurst(0.09,4600,0.14,"highpass",2800);
-    noiseBurst(0.12,2400,0.08,"bandpass",900);
+    /* steel on steel: randomised partials + scrape + a dull body knock */
+    var r=0.92+Math.random()*0.18;
+    tone(1470*r,0.18,"square",0.05,1120*r);tone(2210*r,0.14,"sine",0.065,1880*r);
+    tone(2940*r,0.1,"sine",0.04,2700*r);
+    tone(196*r,0.13,"triangle",0.16,98*r);
+    noiseBurst(0.09,4200*r,0.15,"highpass",2600*r);
+    noiseBurst(0.12,2200*r,0.09,"bandpass",850*r);
   },
   parry:function(){
-    tone(2093,0.45,"sine",0.16,3136);tone(3136,0.36,"sine",0.09,4186);
-    tone(1046,0.3,"triangle",0.08,1568);noiseBurst(0.12,5200,0.08,"highpass",3000);
+    var r=0.95+Math.random()*0.12;
+    tone(2093*r,0.45,"sine",0.17,3136*r);tone(3136*r,0.36,"sine",0.09,4186*r);
+    tone(1046*r,0.3,"triangle",0.1,1568*r);tone(262*r,0.2,"triangle",0.18,131*r);
+    noiseBurst(0.12,4800*r,0.09,"highpass",2800*r);
   },
   dodge:function(back){
     /* forward roll: low ground whoosh; backflip: rising air sweep */
@@ -988,11 +1045,12 @@ var SFX={
     tone(98,0.5,"sine",0.16,196);tone(147,0.5,"triangle",0.08,294);
     noiseBurst(0.48,420,0.10,"bandpass",1800);
   },
-  ultSlash:function(i){ /* each pass-through cut, pitch climbing */
-    var base=880+i*160;
-    noiseBurst(0.16,4200,0.20,"bandpass",700);
-    tone(base,0.18,"sine",0.07,base*1.5);
-    tone(base*1.5,0.12,"sine",0.04,base*2);
+  ultSlash:function(i){ /* each pass-through cut, pitch climbing + jitter */
+    var base=(820+i*150)*(0.94+Math.random()*0.12);
+    noiseBurst(0.16,3800,0.24,"bandpass",650);
+    tone(base,0.18,"sine",0.08,base*1.5);
+    tone(base*1.5,0.12,"sine",0.045,base*2);
+    tone(220+i*24,0.13,"triangle",0.16,104); /* 肉感層 */
   },
   ultFinal:function(){ /* closing strike: sub boom + steel shatter + air blast */
     tone(64,0.7,"sine",0.38,30);tone(128,0.4,"triangle",0.22,48);
@@ -1005,40 +1063,53 @@ var SFX={
 };
 
 /* ================= Battle music (synthesized, no audio files) =================
-   Guzheng: Karplus-Strong plucked string, pentatonic arpeggios.
-   Xiao: breathy sine + harmonics + band-passed breath noise, slow
-   attack, delayed vibrato, pitch scoop into each long note.
-   Light frame drum + wood tick. Menu = slow/sparse, fight = faster
-   and denser; tempo and density follow game.phase automatically. */
-var music={on:false,step:0,bar:0,nextT:0,bpm:74,timer:null};
-var PENTA=[0,2,4,7,9]; /* D gong pentatonic degrees */
-function degMidi(deg,root){return root+PENTA[((deg%5)+5)%5]+12*Math.floor(deg/5);}
+   笑傲江湖風格的原創江湖曲：琴簫合奏、羽調五聲、豪邁主題有起承轉合，
+   16 小節一段（A 起／B 承／C 轉／D 合）才循環，不複製任何現成旋律。
+   和弦根音走動 Dm–Bb–F–C（轉段 Gm），古箏在中音域（MIDI 50–74）
+   以力度變化、刮奏、輪指伴奏，蕭吹主旋律（最高 D5，不刺耳），
+   低音弦樂墊底、戰鼓與鑼點綴，全部經殘響／回聲匯流排。
+   選單 = 同主題慢版稀疏編曲；戰鬥 = 加快、加鼓、加層；
+   任一方低血量或連段 >=3 時自動再加一層鼓與古箏十六分音。 */
+var music={on:false,step:0,bar:0,nextT:0,bpm:66,timer:null};
 var pluckCache={},noiseBufCache=null;
-function pluckBuffer(midi){
-  if(pluckCache[midi])return pluckCache[midi];
-  var sr=AC.sampleRate,dur=2.2,n=Math.floor(sr*dur);
+function pluckBuffer(midi,variant){
+  var key=midi+"_"+variant;
+  if(pluckCache[key])return pluckCache[key];
+  var sr=AC.sampleRate,dur=2.4,n=Math.floor(sr*dur);
   var buf=AC.createBuffer(1,n,sr),d=buf.getChannelData(0);
   var freq=440*Math.pow(2,(midi-69)/12);
   var period=Math.max(2,Math.round(sr/freq));
   var ring=new Float32Array(period);
-  for(var i=0;i<period;i++)ring[i]=(Math.random()*2-1)*(1-0.35*i/period);
-  var decay=clamp(0.9988-freq/9000,0.993,0.9985),idx=0,peak=0;
+  for(var i=0;i<period;i++)
+    ring[i]=(Math.random()*2-1)*(1-0.3*i/period)*(0.75+0.25*Math.sin(i/period*Math.PI));
+  var decay=clamp(0.999-freq/11000,0.994,0.9988),idx=0,peak=0;
   for(var j=0;j<n;j++){
     var cur=ring[idx],nxt=ring[(idx+1)%period];
     ring[idx]=decay*0.5*(cur+nxt);
     d[j]=cur;if(Math.abs(cur)>peak)peak=Math.abs(cur);
     idx=(idx+1)%period;
   }
-  var norm=peak>0?0.85/peak:1,fadeStart=n-Math.floor(sr*0.25);
+  var norm=peak>0?0.82/peak:1,fadeStart=n-Math.floor(sr*0.3);
   for(var k=0;k<n;k++){d[k]*=norm;if(k>fadeStart)d[k]*=(n-k)/(n-fadeStart);}
-  pluckCache[midi]=buf;return buf;
+  pluckCache[key]=buf;return buf;
 }
 function guzheng(midi,t,vol){
   if(!AC||!musicGain)return;
-  var src=AC.createBufferSource();src.buffer=pluckBuffer(midi);
-  var f=AC.createBiquadFilter();f.type="lowpass";f.frequency.value=5400;
+  midi=clamp(Math.round(midi),50,74);
+  var src=AC.createBufferSource();
+  src.buffer=pluckBuffer(midi,(Math.random()*3)|0); /* 三種撥弦取樣輪替 */
+  src.playbackRate.value=0.998+Math.random()*0.004;
+  var f=AC.createBiquadFilter();f.type="lowpass";
+  f.frequency.value=2600+vol*5200; /* 力度大才亮，弱音溫潤 */
   var g=AC.createGain();g.gain.value=vol;
   src.connect(f);f.connect(g);g.connect(musicGain);src.start(t);
+}
+function guzhengGliss(fromMidi,toMidi,t,vol){
+  var n=7;
+  for(var i=0;i<n;i++){
+    var m=fromMidi+(toMidi-fromMidi)*i/(n-1);
+    guzheng(m,t+i*0.038,vol*(0.55+0.45*i/(n-1)));
+  }
 }
 function sharedNoise(){
   if(noiseBufCache)return noiseBufCache;
@@ -1048,124 +1119,207 @@ function sharedNoise(){
 }
 function xiao(midi,t,dur,vol){
   if(!AC||!musicGain)return;
+  midi=clamp(midi,57,74); /* 中音域主旋律，絕不衝哨子區 */
   var freq=440*Math.pow(2,(midi-69)/12);
+  var atk=Math.min(0.3,dur*0.32),rel=Math.min(0.45,dur*0.4);
   var g=AC.createGain();
   g.gain.setValueAtTime(0,t);
-  g.gain.linearRampToValueAtTime(vol,t+0.38);
-  g.gain.setValueAtTime(vol,Math.max(t+0.38,t+dur-0.55));
+  g.gain.linearRampToValueAtTime(vol,t+atk);
+  g.gain.setValueAtTime(vol,Math.max(t+atk,t+dur-rel));
   g.gain.linearRampToValueAtTime(0,t+dur);
-  g.connect(musicGain);
-  [[1,1],[2,0.16],[3,0.045]].forEach(function(h){
+  var lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=2600;
+  g.connect(lp);lp.connect(musicGain);
+  [[1,1],[2,0.13],[3,0.035]].forEach(function(h){
     var o=AC.createOscillator();o.type="sine";
-    o.frequency.setValueAtTime(freq*h[0]*0.985,t);
-    o.frequency.exponentialRampToValueAtTime(freq*h[0],t+0.22);
+    o.frequency.setValueAtTime(freq*h[0]*0.988,t); /* 滑音入音 */
+    o.frequency.exponentialRampToValueAtTime(freq*h[0],t+0.16);
     var og=AC.createGain();og.gain.value=h[1];
     o.connect(og);og.connect(g);o.start(t);o.stop(t+dur+0.05);
-    if(h[0]===1){
-      var lfo=AC.createOscillator();lfo.frequency.value=5.2;
+    if(h[0]===1&&dur>0.55){
+      var lfo=AC.createOscillator();lfo.frequency.value=4.9;
       var lg=AC.createGain();
       lg.gain.setValueAtTime(0,t);
-      lg.gain.linearRampToValueAtTime(freq*0.007,t+0.9);
+      lg.gain.linearRampToValueAtTime(freq*0.006,t+Math.min(1,dur*0.7));
       lfo.connect(lg);lg.connect(o.frequency);
       lfo.start(t);lfo.stop(t+dur+0.05);
     }
   });
-  /* breath noise through a resonant band at the note pitch */
   var ns=AC.createBufferSource();ns.buffer=sharedNoise();ns.loop=true;
-  var bp=AC.createBiquadFilter();bp.type="bandpass";bp.frequency.value=freq*2;bp.Q.value=7;
+  var bp=AC.createBiquadFilter();bp.type="bandpass";bp.frequency.value=freq*2;bp.Q.value=6;
   var ng=AC.createGain();
   ng.gain.setValueAtTime(0,t);
-  ng.gain.linearRampToValueAtTime(vol*0.5,t+0.3);
-  ng.gain.setValueAtTime(vol*0.5,Math.max(t+0.3,t+dur-0.5));
+  ng.gain.linearRampToValueAtTime(vol*0.32,t+atk);
+  ng.gain.setValueAtTime(vol*0.32,Math.max(t+atk,t+dur-rel));
   ng.gain.linearRampToValueAtTime(0,t+dur);
   ns.connect(bp);bp.connect(ng);ng.connect(musicGain);
   ns.start(t);ns.stop(t+dur+0.05);
+}
+/* 低音弦樂墊：兩支微失諧鋸齒波經低通，慢起慢收，墊住和弦根音與五音 */
+function stringPad(rootMidi,t,dur,vol){
+  if(!AC||!musicGain)return;
+  [rootMidi,rootMidi+7].forEach(function(m,vi){
+    var freq=440*Math.pow(2,(m-69)/12);
+    [-4,4].forEach(function(cents){
+      var o=AC.createOscillator();o.type="sawtooth";
+      o.frequency.value=freq;o.detune.value=cents;
+      var lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=820;
+      var g=AC.createGain();
+      g.gain.setValueAtTime(0,t);
+      g.gain.linearRampToValueAtTime(vol*(vi?0.55:1),t+dur*0.3);
+      g.gain.setValueAtTime(vol*(vi?0.55:1),t+dur*0.72);
+      g.gain.linearRampToValueAtTime(0,t+dur);
+      o.connect(lp);lp.connect(g);g.connect(musicGain);
+      o.start(t);o.stop(t+dur+0.05);
+    });
+  });
 }
 function drumHit(t,vol,deep){
   if(!AC||!musicGain)return;
   var o=AC.createOscillator(),g=AC.createGain();
   o.type="sine";
-  o.frequency.setValueAtTime(deep?152:196,t);
-  o.frequency.exponentialRampToValueAtTime(deep?54:72,t+0.18);
+  o.frequency.setValueAtTime(deep?138:178,t);
+  o.frequency.exponentialRampToValueAtTime(deep?47:64,t+0.2);
   g.gain.setValueAtTime(vol,t);
-  g.gain.exponentialRampToValueAtTime(0.0001,t+0.3);
-  o.connect(g);g.connect(musicGain);o.start(t);o.stop(t+0.32);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.38);
+  o.connect(g);g.connect(musicGain);o.start(t);o.stop(t+0.4);
   var ns=AC.createBufferSource();ns.buffer=sharedNoise();
-  var lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=420;
+  var bp=AC.createBiquadFilter();bp.type="bandpass";
+  bp.frequency.value=deep?300:520;bp.Q.value=0.9;
   var ng=AC.createGain();
-  ng.gain.setValueAtTime(vol*0.45,t);
-  ng.gain.exponentialRampToValueAtTime(0.0001,t+0.09);
-  ns.connect(lp);lp.connect(ng);ng.connect(musicGain);
-  ns.start(t);ns.stop(t+0.1);
+  ng.gain.setValueAtTime(vol*0.5,t);
+  ng.gain.exponentialRampToValueAtTime(0.0001,t+0.1);
+  ns.connect(bp);bp.connect(ng);ng.connect(musicGain);
+  ns.start(t);ns.stop(t+0.12);
+}
+function gongHit(t,vol){
+  if(!AC||!musicGain)return;
+  [196,294.5,392.7,523.9].forEach(function(fr,i){
+    var o=AC.createOscillator();o.type="sine";o.frequency.value=fr;
+    var g=AC.createGain();
+    g.gain.setValueAtTime(vol/(i+1),t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+1.5-i*0.22);
+    o.connect(g);g.connect(musicGain);o.start(t);o.stop(t+1.6);
+  });
+  var ns=AC.createBufferSource();ns.buffer=sharedNoise();
+  var hp=AC.createBiquadFilter();hp.type="highpass";hp.frequency.value=5200;
+  var ng=AC.createGain();
+  ng.gain.setValueAtTime(vol*0.35,t);
+  ng.gain.exponentialRampToValueAtTime(0.0001,t+0.5);
+  ns.connect(hp);hp.connect(ng);ng.connect(musicGain);
+  ns.start(t);ns.stop(t+0.55);
 }
 function woodTick(t,vol){
   if(!AC||!musicGain)return;
   var ns=AC.createBufferSource();ns.buffer=sharedNoise();
-  var bp=AC.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1900;bp.Q.value=9;
+  var bp=AC.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1650;bp.Q.value=8;
   var g=AC.createGain();
   g.gain.setValueAtTime(vol,t);
   g.gain.exponentialRampToValueAtTime(0.0001,t+0.055);
   ns.connect(bp);bp.connect(g);g.connect(musicGain);
   ns.start(t);ns.stop(t+0.06);
 }
-var GZ_MENU=[[0,-1,-1,2,-1,4,-1,-1],[7,-1,4,-1,2,-1,0,-1],
-             [4,-1,-1,7,-1,9,-1,7],[9,-1,7,-1,4,2,-1,-1]];
-var GZ_BATTLE=[[0,2,4,2,7,4,2,4],[0,2,4,7,9,7,4,2],
-               [7,7,9,7,4,2,4,0],[2,4,7,9,12,9,7,4]];
-var XIAO_MENU=[7,9,12,9,7,4,7,2];
-var XIAO_BATTLE=[12,9,7,9,12,14,12,9];
+/* 16 小節原創主題。chord: [低音根音, 古箏和弦音(中音域)]；
+   lead: 蕭主旋律 [八分音位置, MIDI, 長度(八分音)]，句句有休止呼吸。 */
+var SONG=[
+ {root:50,tones:[57,62,65,69],lead:[[0,69,2],[2,74,2],[4,72,1],[5,69,3]]},        /* Dm 起 */
+ {root:50,tones:[57,62,65,69],lead:[[0,65,2],[2,69,2],[4,62,4]]},                  /* Dm */
+ {root:46,tones:[58,62,65,69],lead:[[0,65,2],[2,62,2],[4,65,1],[5,69,3]]},        /* Bb */
+ {root:53,tones:[57,60,65,69],lead:[[0,72,3],[3,69,1],[4,65,4]]},                  /* F */
+ {root:50,tones:[57,62,65,69],lead:[[0,74,2],[2,72,1],[3,69,1],[4,65,2],[6,69,2]]},/* Dm 承 */
+ {root:50,tones:[57,62,65,69],lead:[[0,74,4],[4,72,2],[6,69,2]]},                  /* Dm */
+ {root:48,tones:[55,60,64,67],lead:[[0,67,2],[2,72,2],[4,69,1],[5,67,3]]},        /* C */
+ {root:48,tones:[55,60,64,67],lead:[[0,64,2],[2,67,2],[4,69,4]]},                  /* C */
+ {root:50,tones:[57,62,65,69],lead:[[0,74,1],[1,72,1],[2,69,2],[4,74,2],[6,72,2]]},/* Dm 轉 */
+ {root:46,tones:[58,62,65,69],lead:[[0,69,2],[2,65,2],[4,62,2],[6,65,2]]},        /* Bb */
+ {root:53,tones:[57,60,65,69],lead:[[0,69,3],[3,72,1],[4,74,2],[6,72,2]]},        /* F */
+ {root:48,tones:[55,60,64,67],lead:[[0,72,2],[2,69,2],[4,67,4]]},                  /* C */
+ {root:55,tones:[55,58,62,67],lead:[[0,67,2],[2,69,2],[4,74,2],[6,72,2]]},        /* Gm */
+ {root:50,tones:[57,62,65,69],lead:[[0,69,2],[2,65,2],[4,62,2],[6,65,2]]},        /* Dm */
+ {root:46,tones:[58,62,65,69],lead:[[0,65,1],[1,69,1],[2,72,2],[4,69,2],[6,65,2]]},/* Bb 合 */
+ {root:50,tones:[57,62,65,69],lead:[[0,62,8]]}                                     /* Dm 收 */
+];
 function musicBattle(){
-  return typeof game!=="undefined"&&(game.phase==="fight"||game.phase==="intro");
+  return typeof game!=="undefined"&&(game.phase==="fight"||game.phase==="intro"||
+    game.phase==="roundEnd");
+}
+function musicIntensity(){
+  if(!musicBattle()||typeof fighters==="undefined")return 0;
+  var low=Math.min(fighters[0].hp,fighters[1].hp);
+  return (low<=35||comboState.count>=3)?1:0;
 }
 function scheduleStep(step,t){
-  var battle=musicBattle(),bar=music.bar;
-  var stepDur=60/music.bpm/2;
-  var pat=(battle?GZ_BATTLE:GZ_MENU)[bar%4];
-  var deg=pat[step];
-  if(deg>=0){
-    guzheng(degMidi(deg,62),t,battle?0.34:0.3);
-    if(battle&&step%2===0)guzheng(degMidi(deg+2,62),t+stepDur/2,0.16);
-  }
+  var battle=musicBattle(),bar=music.bar%16,hot=musicIntensity();
+  var stepDur=60/music.bpm/2,barDur=stepDur*8;
+  var ch=SONG[bar];
   if(step===0){
-    guzheng(degMidi(battle?0:-5,50),t,battle?0.4:0.3); /* low root string */
-    if(!battle&&bar%4===0){
-      for(var gi=0;gi<5;gi++)guzheng(degMidi(gi*2,62),t+gi*0.045,0.13); /* glissando */
+    stringPad(ch.root,t,barDur*1.02,battle?0.05:0.038);
+    guzheng(ch.root,t,battle?0.34:0.26); /* 低音弦定根 */
+    if(bar%4===0){
+      if(battle)gongHit(t,0.055);
+      else guzhengGliss(ch.tones[0],ch.tones[3]+5,t,0.1);
     }
+    if(bar===15)guzhengGliss(ch.tones[3]+5,ch.tones[0],t+stepDur*4,0.12);
   }
-  if(battle&&step===4)guzheng(degMidi(2,50),t,0.3);
-  /* xiao long melody */
-  if(!battle&&step===0&&bar%2===0){
-    xiao(degMidi(XIAO_MENU[(bar/2)%8],62),t,stepDur*16,0.11);
+  /* 蕭主旋律：選單與戰鬥同一主題，戰鬥音量略收讓打擊音突出 */
+  for(var li=0;li<ch.lead.length;li++){
+    var ev=ch.lead[li];
+    if(ev[0]===step)
+      xiao(ev[1],t,stepDur*ev[2]*0.96,battle?0.135:0.16);
   }
-  if(battle&&step===0&&bar%2===1){
-    xiao(degMidi(XIAO_BATTLE[((bar-1)/2)%8],62),t,stepDur*8,0.09);
-  }
-  /* drums */
+  /* 古箏伴奏：有休止、有重音的琶音，不是每格塞滿 */
+  var tones=ch.tones,up=(bar%2===0);
+  function toneAt(i){return tones[up?i%4:3-(i%4)]+(i>=4?12:0);}
   if(battle){
-    if(step===0)drumHit(t,0.5,true);
-    if(step===4)drumHit(t,0.42,true);
-    if(step===2||step===6)woodTick(t,0.16);
-    if(step===7)woodTick(t,0.1);
+    var pat=[0,-1,2,3,-1,4,3,-1]; /* step -> 琶音序號，-1=休止 */
+    var pi=pat[step];
+    if(pi>=0){
+      var accent=(step===0||step===5)?1:0.68;
+      guzheng(toneAt(pi),t,(0.2+0.05*((bar+step)%3))*accent);
+      if(step===0)guzheng(toneAt(pi)+7,t,0.1); /* 五度疊音 */
+    }
+    if(step===7&&bar%2===1){ /* 輪指裝飾：同音三連快撥 */
+      var rn=toneAt(3);
+      guzheng(rn,t,0.09);guzheng(rn,t+stepDur*0.33,0.11);
+      guzheng(rn,t+stepDur*0.66,0.13);
+    }
+    if(hot&&step%2===1)guzheng(toneAt(step)+12,t+stepDur/2,0.09);
+  }else{
+    if(step===3)guzheng(toneAt(2),t,0.17);
+    if(step===6)guzheng(toneAt(1),t,0.14);
+    if(step===7&&bar%4===3)guzheng(toneAt(3),t,0.12);
+  }
+  /* 戰鼓：重拍 + 切分，鑼只在樂句頭；選單只有遠處一聲鼓 */
+  if(battle){
+    if(step===0)drumHit(t,0.52,true);
+    if(step===4)drumHit(t,0.44,true);
+    if(step===3)drumHit(t,0.26,false);
+    if(step===6)drumHit(t,0.3,false);
+    if(step===7&&bar%2===0)woodTick(t,0.1);
+    if(hot){
+      if(step===2)drumHit(t,0.3,false);
+      if(step===5)drumHit(t,0.34,true);
+      if(step===7)drumHit(t,0.24,false);
+    }
   }else if(step===0&&bar%2===0){
-    drumHit(t,0.16,true);
+    drumHit(t,0.15,true);
   }
 }
 function startMusic(){
   if(music.on||!AC||!musicGain)return;
   music.on=true;
   music.nextT=AC.currentTime+0.08;
-  musicGain.gain.setTargetAtTime(0.42,AC.currentTime,0.8);
+  musicGain.gain.setTargetAtTime(0.4,AC.currentTime,0.8);
   music.timer=setInterval(function(){
     if(!AC)return;
-    var target=musicBattle()?(game.phase==="fight"?116:96):74;
-    while(music.nextT<AC.currentTime+0.4){
+    var target=musicBattle()?(game.phase==="fight"?112:96):66;
+    while(music.nextT<AC.currentTime+0.45){
       scheduleStep(music.step,music.nextT);
-      music.bpm+=(target-music.bpm)*0.045;
+      music.bpm+=(target-music.bpm)*0.05;
       music.nextT+=60/music.bpm/2;
       music.step++;
       if(music.step>=8){
         music.step=0;music.bar++;
-        musicGain.gain.setTargetAtTime(musicBattle()?0.5:0.42,AC.currentTime,0.6);
+        musicGain.gain.setTargetAtTime(musicBattle()?0.46:0.4,AC.currentTime,0.6);
       }
     }
   },90);
@@ -1334,10 +1488,12 @@ function applyHit(attacker,defender,a,isUltTick){
     defender.qi=clamp(defender.qi+14,0,100);
     setState(defender,"parryPose");
     if(attacker.state!=="ult")setState(attacker,"stagger");
-    attacker.vx=-attacker.facing*2.2;
-    game.hitstop=Math.max(game.hitstop,0.14);
-    game.shake=Math.max(game.shake,reducedMotion?0:0.22);
-    screenFlash(0.75);bloomPulse=Math.max(bloomPulse,0.7);fovPunch=Math.max(fovPunch,2.4);
+    attacker.vx=-attacker.facing*2.9;
+    game.hitstop=Math.max(game.hitstop,0.18);
+    if(!reducedMotion){game.shake=Math.max(game.shake,0.52);
+      camKick.vx+=-attacker.facing*2.6;camKick.vy+=0.7;
+      fovPunch=Math.max(fovPunch,3.2);}
+    screenFlash(0.85);bloomPulse=Math.max(bloomPulse,0.9);
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.32);
     showMoveName("彈反！");
     return "parried";
@@ -1347,15 +1503,17 @@ function applyHit(attacker,defender,a,isUltTick){
     defender.hp=clamp(defender.hp-chip,0,100);
     defender.qi=clamp(defender.qi+9,0,100);
     attacker.qi=clamp(attacker.qi+3,0,100);
-    defender.vx=attacker.facing*a.push*0.85;
+    defender.vx=attacker.facing*a.push*1.15;
     SFX.block();
     burst(hitX,hitY,0.25,0xbfe6ff,52,4.2,3.2);spawnHitFlash(hitX,hitY,0x9fd4ff,1.35);
     burst(hitX,hitY,0.25,0xffd76a,26,2.8,2.2);buzz(12);
     spawnRing(hitX,hitY,0.3,0x9fd4ff);
-    defender.recoil=Math.max(defender.recoil,0.35);
+    defender.recoil=Math.max(defender.recoil,0.55);
     spawnDmg(defender,chip,"#cfd8e6");
-    game.hitstop=Math.max(game.hitstop,0.05);
-    game.shake=Math.max(game.shake,reducedMotion?0:0.06);
+    game.hitstop=Math.max(game.hitstop,0.07);
+    if(!reducedMotion){game.shake=Math.max(game.shake,0.2);
+      camKick.vx+=attacker.facing*1.1;fovPunch=Math.max(fovPunch,0.9);}
+    screenFlash(0.2);
     checkKO(attacker,defender);
     return "blocked";
   }
@@ -1364,19 +1522,15 @@ function applyHit(attacker,defender,a,isUltTick){
   attacker.qi=clamp(attacker.qi+a.qi,0,100);
   defender.qi=clamp(defender.qi+6,0,100);
   defender.flash=1;
-  defender.recoil=Math.max(defender.recoil,clamp(dmg/9,0.55,1.6));
+  defender.recoil=Math.max(defender.recoil,clamp(dmg/7,0.8,1.9));
   SFX.hit(a.dmg>=10);
   burst(hitX,hitY,0.25,attacker.cfg.hitFx||0xffe9b0,a.dmg>=10?112:64,5.2,4.0);
   spawnHitFlash(hitX,hitY,a.dmg>=10?0xffd76a:0xfff3c4,a.dmg>=10?2.3:1.55);
   burst(hitX,hitY,0.25,0xffe9b0,a.dmg>=10?48:26,3.2,2.7);
-  if(a.dmg>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);
-    screenFlash(0.42);fovPunch=Math.max(fovPunch,2.8);}
-  else screenFlash(0.1);
-  bloomPulse=Math.max(bloomPulse,a.dmg>=10?0.75:0.35);
+  if(a.dmg>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);}
   spawnDmg(defender,dmg,a.dmg>=10?"#ff9a5c":"#ffd76a");
   buzz(a.dmg>=14?48:(a.dmg>=10?32:16));
-  game.hitstop=Math.max(game.hitstop,a.dmg>=14?0.15:(a.dmg>=10?0.11:0.065));
-  game.shake=Math.max(game.shake,reducedMotion?0:(a.dmg>=14?0.38:(a.dmg>=10?0.26:0.14)));
+  impactFeedback(attacker.facing,a.dmg);
   /* combo counter */
   if(comboState.owner===attacker){comboState.count++;comboState.dmg+=dmg;}
   else{comboState.owner=attacker;comboState.count=1;comboState.dmg=dmg;}
@@ -1385,10 +1539,10 @@ function applyHit(attacker,defender,a,isUltTick){
   if(defender.hp<=0){checkKO(attacker,defender);return "ko";}
   var knock=a.knock||(isUltTick&&attacker.action&&attacker.ultHits>=attacker.action.ticks.length);
   if(knock&&!isAirborne(defender)){
-    setState(defender,"down");defender.vx=attacker.facing*a.push*0.9;
+    setState(defender,"down");defender.vx=attacker.facing*a.push*1.25;
   }else{
     setState(defender,"hitstun");defender.stunDur=a.stun;
-    defender.vx=attacker.facing*a.push;
+    defender.vx=attacker.facing*a.push*1.4;
     if(isAirborne(defender))defender.vy=Math.max(defender.vy,1.6);
   }
   return "hit";
@@ -1430,8 +1584,9 @@ function resolveAttackHit(f,foe){
             push:final?5.4:a.push,qi:0,knock:final,name:a.name};
           var res=applyHit(f,foe,tickAction,final);
           if(final&&res==="hit"){
-            game.hitstop=Math.max(game.hitstop,0.13);
-            game.shake=Math.max(game.shake,reducedMotion?0:0.36);
+            game.hitstop=Math.max(game.hitstop,0.22);
+            if(!reducedMotion){game.shake=Math.max(game.shake,0.78);
+              camKick.vx+=f.facing*3.8;camKick.vy+=0.9;}
             if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.5);
           }
         }else{
@@ -1556,18 +1711,20 @@ function updateComboUI(owner){
 var dmgPool=[];
 function spawnDmg(defender,amount,color){
   var el=document.createElement("div");el.className="dmg";el.textContent="-"+amount;el.style.color=color;
-  el.style.fontSize=Math.round(clamp(19+amount*1.5,22,42))+"px";
+  el.style.fontSize=Math.round(clamp(27+amount*2.3,32,60))+"px";
   document.body.appendChild(el);
   var v=new THREE.Vector3(defender.x,PLATFORM_Y+defender.y+1.95,0).project(camera);
   var sx=(v.x*0.5+0.5)*window.innerWidth,sy=(-v.y*0.5+0.5)*window.innerHeight;
-  dmgPool.push({el:el,x:sx+rand(-16,16),y:sy,t:0,vx:rand(-26,26)});
+  dmgPool.push({el:el,x:sx+rand(-18,18),y:sy,t:0,vx:rand(-34,34),vy:-120});
 }
 function updateDmg(dt){
   for(var i=dmgPool.length-1;i>=0;i--){
-    var d=dmgPool[i];d.t+=dt;d.y-=(64+d.t*90)*dt;d.x+=(d.vx||0)*dt;
+    var d=dmgPool[i];d.t+=dt;
+    d.vy=(d.vy||-120)+260*dt; /* 先彈起再緩落 */
+    d.y+=d.vy*dt;d.x+=(d.vx||0)*dt;
     d.el.style.left=d.x+"px";d.el.style.top=d.y+"px";
-    d.el.style.opacity=String(clamp(1.15-d.t*1.5,0,1));
-    if(d.t>0.85){d.el.remove();dmgPool.splice(i,1);}
+    d.el.style.opacity=String(clamp(1.25-d.t*1.45,0,1));
+    if(d.t>0.95){d.el.remove();dmgPool.splice(i,1);}
   }
 }
 function updateHUD(){
@@ -1656,7 +1813,10 @@ function endRound(winner,reason){
     showBanner("K.O.",winner?winner.name+" 拿下此回合":"",2100);
     SFX.ko();
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,1.15);
-    game.shake=Math.max(game.shake,reducedMotion?0:0.42);
+    if(!reducedMotion){game.shake=Math.max(game.shake,0.85);
+      camKick.vx+=(winner?winner.facing:1)*3.6;camKick.vy+=1.0;
+      fovPunch=Math.max(fovPunch,3.8);}
+    screenFlash(0.8);
   }else if(reason==="draw"){
     showBanner("平手","此回合重賽",1900);
   }else{
@@ -1688,18 +1848,11 @@ function finishRoundEnd(){
    as nickname/room: localStorage -> sessionStorage -> memory) and shown
    in the menu 生死榜 panel.
 
-   Remote JSON interface (reserved for a global board): on opening the
-   panel we GET leaderboard.json (then assets/leaderboard.json) and merge
-   any entries found, tagged 全域； after each match we also attempt a
-   POST report to leaderboard.json. NOTE: GitHub Pages (and any static
-   host) CANNOT write that file — the POST will fail and is swallowed
-   silently, leaving the local board as the source of truth. A true
-   cross-player global ranking needs a small backend endpoint (e.g. a
-   Cloudflare Worker / Supabase table) that accepts the POST and serves
-   the merged JSON; point BOARD_REPORT_URL at it when one exists. */
+   本機版生死榜（使用者已選定）：戰績只存在這台裝置，不向任何
+   伺服器回報。開啟面板時會讀取網站靜態檔 leaderboard.json
+   （或 assets/leaderboard.json）合併顯示，純讀取、不送出資料。 */
 var BOARD_KEY="shuangjian.board.v1";
 var BOARD_GET_URLS=["leaderboard.json","assets/leaderboard.json"];
-var BOARD_REPORT_URL="leaderboard.json";
 var boardRemote=null; /* merged remote payload, if the GET succeeded */
 function emptyBoard(){
   return {version:1,updated:null,
@@ -1750,19 +1903,6 @@ function recordMatchResult(winnerIdx){
   b.updated=new Date().toISOString();
   saveBoard(b);
   renderBoard();
-  reportBoardRemote(entries);
-}
-function reportBoardRemote(entries){
-  /* Best-effort report; static hosting rejects the write (405) and we
-     stay silent — local board above already recorded the match. */
-  try{
-    if(!window.fetch)return;
-    fetch(BOARD_REPORT_URL,{method:"POST",keepalive:true,
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({type:"matchResult",mode:game.mode,
-        at:new Date().toISOString(),entries:entries})})
-      .then(function(){},function(){});
-  }catch(err){}
 }
 function fetchRemoteBoard(){
   if(!window.fetch)return;
@@ -1851,6 +1991,7 @@ var net={
   createRetries:0,joinTimeout:null,lastLocalMove:0,lastLocalBlock:false,
   restoring:false,restoreAttempts:0,restoreTimer:null,hostExpiresAt:0,hostOpened:false,openTimer:null,
   transport:null,joinState:null,myNick:"",peerNick:"",
+  disconnectTimer:null,disconnectDeadline:0,lastSnapAt:0,lastInputAt:0,brokerTimer:null,
   sigES:null,sigGuestES:null,sigPC:null,sigHandled:{},sigReady:false
 };
 /* Host-room persistence: a PeerJS room only exists while the host page is
@@ -2056,6 +2197,9 @@ function guestPeerId(){
 }
 function leaveNet(silent){
   if(net.reconnectTimer){clearTimeout(net.reconnectTimer);net.reconnectTimer=null;}
+  if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
+  if(net.brokerTimer){clearTimeout(net.brokerTimer);net.brokerTimer=null;}
+  hideNetLost();
   if(net.joinTimeout){clearTimeout(net.joinTimeout);net.joinTimeout=null;}
   if(net.restoreTimer){clearTimeout(net.restoreTimer);net.restoreTimer=null;}
   if(net.openTimer){clearTimeout(net.openTimer);net.openTimer=null;}
@@ -2215,6 +2359,7 @@ function openHostPeer(restoring){
   peer.on("open",function(){
     if(net.peer!==peer)return;
     opened=true;
+    if(net.brokerTimer){clearTimeout(net.brokerTimer);net.brokerTimer=null;}
     if(net.openTimer){clearTimeout(net.openTimer);net.openTimer=null;}
     net.hostOpened=true;net.restoring=false;
     if(!net.hostExpiresAt)net.hostExpiresAt=Date.now()+ROOM_TTL_MS;
@@ -2231,6 +2376,15 @@ function openHostPeer(restoring){
     if(net.peer!==peer)return;
     netStatus("連線中斷，重新連接中…",false);
     try{peer.reconnect();}catch(e){}
+    /* 等待房間時 broker 斷線：15 秒接不回就回主畫面可用狀態
+       （房號紀錄保留，可再開房）；對戰中 P2P 直連不受 broker 影響 */
+    if(!net.connected&&!isNetMode()&&!net.brokerTimer){
+      net.brokerTimer=setTimeout(function(){
+        net.brokerTimer=null;
+        if(net.peer===peer&&!net.connected&&!isNetMode())
+          returnToMenu("房間連線中斷");
+      },15000);
+    }
   });
   peer.on("error",function(err){
     if(net.peer!==peer)return;
@@ -2429,6 +2583,12 @@ function joinFinalFail(kind){
   }
   netMsg('<span class="err">'+msg+'</span>');
   netStatus("連不上・請重試",false);
+  if(!isNetMode()){ /* 加入失敗一律停在可操作的主畫面 */
+    game.mode="menu";game.phase="menu";
+    $("endScreen").classList.add("hidden");
+    $("menu").classList.remove("hidden");
+    hideNetLost();
+  }
 }
 /* Reconnect helper for an established PeerJS guest whose link dropped
    mid-match (initial joins go through attemptPeerJoin above). */
@@ -2818,6 +2978,8 @@ function setupConn(conn){
     if(net.role==="host"){
       if(net.paused&&isNetMode()){
         net.paused=false;
+        if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
+        hideNetLost();net.lastInputAt=Date.now();
         netStatus("對手已重連・房號 "+net.code,true);
         showBanner("對手重連","繼續對戰",1200);
         try{conn.send({type:"resume",nick:net.myNick});}catch(e){}
@@ -2829,7 +2991,9 @@ function setupConn(conn){
         sendSnapshot();
       }
     }else{
-      net.paused=false;net.reconnectTries=0;
+      net.paused=false;net.reconnectTries=0;net.lastSnapAt=Date.now();
+      if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
+      hideNetLost();
       netStatus("已連上房主・房號 "+net.code,true);
       netMsg("「"+escHtml(net.myNick||"緋衣客")+"」已連上房間 "+net.code+"，等待開戰…");
       try{conn.send({type:"hello",nick:net.myNick});}catch(e){}
@@ -2838,6 +3002,7 @@ function setupConn(conn){
   conn.on("data",function(data){
     if(!data||!data.type)return;
     if(net.role==="host"){
+      net.lastInputAt=Date.now();
       if(data.type==="input"){
         net.remoteMove=clamp(data.move||0,-1,1);
         net.remoteBlock=!!data.block;
@@ -2856,7 +3021,7 @@ function setupConn(conn){
         netStatus("對手「"+net.peerNick+"」已加入・房號 "+net.code,true);
         if(game.mode==="net-host"){try{conn.send({type:"start",nick:net.myNick});}catch(e){}sendSnapshot();}
       }else if(data.type==="bye"){
-        onNetDisconnect("對手離開了房間");
+        onNetDisconnect("對手離開了房間",true);
       }
     }else{
       if(data.type==="start"){
@@ -2868,10 +3033,13 @@ function setupConn(conn){
       }else if(data.type==="resume"){
         if(data.nick){net.peerNick=sanitizeNick(data.nick);
           setFighterNames(net.peerNick,net.myNick||"緋衣客");}
-        net.paused=false;
+        net.paused=false;net.lastSnapAt=Date.now();
+        if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
+        hideNetLost();
         netStatus("已重連・房號 "+net.code,true);
         showBanner("重連成功","繼續對戰",1200);
       }else if(data.type==="snap"){
+        net.lastSnapAt=Date.now();
         net.snaps.push({recv:performance.now(),data:data});
         if(net.snaps.length>4)net.snaps.shift();
         if(game.mode!=="net-guest")startMatch("net-guest");
@@ -2880,7 +3048,7 @@ function setupConn(conn){
         if(net.connected&&!net.paused)
           netStatus("連線中・房號 "+net.code+"・延遲 "+net.rtt+"ms",true);
       }else if(data.type==="bye"){
-        onNetDisconnect("房主離開了房間");
+        onNetDisconnect("房主離開了房間",true);
       }
     }
   });
@@ -2901,10 +3069,60 @@ function setupConn(conn){
   conn.on("close",connGone);
   conn.on("error",connGone);
 }
-function onNetDisconnect(reason){
+/* ===== 斷線一律回主畫面 =====
+   任何斷線（對手離開／連線中斷／重連逾時／快照停滯）都不停在戰鬥或
+   凍結畫面：先顯示提示並給短暫重連機會（有「回主畫面」按鈕可手動
+   離開），逾時自動回主選單。房主的 2 小時房號紀錄不刪，回主畫面後
+   會用同一房號重新開房等對手。 */
+function showNetLost(text){
+  var el=$("netLost");if(!el)return;
+  $("netLostText").textContent=text;
+  el.classList.add("show");
+}
+function hideNetLost(){
+  var el=$("netLost");if(el)el.classList.remove("show");
+  net.disconnectDeadline=0;
+}
+function returnToMenu(reason){
+  var wasHost=net.role==="host";
+  if(net.disconnectTimer){clearTimeout(net.disconnectTimer);net.disconnectTimer=null;}
+  hideNetLost();
+  leaveNet(true); /* 釋放連線物件；房號紀錄保留（2 小時規則） */
+  game.mode="menu";game.phase="menu";game.phaseT=0;game.winner=null;
+  game.hitstop=0;game.shake=0;game.slowmo=0;flashLevel=0;fovPunch=0;
+  camKick.x=camKick.y=camKick.vx=camKick.vy=0;
+  comboState.count=0;comboState.owner=null;comboState.dmg=0;updateComboUI(null);
+  $("banner").classList.remove("show");
+  $("endScreen").classList.add("hidden");
+  $("menu").classList.remove("hidden");
+  $("netPanel").classList.add("open");
+  resetFighter(fighters[0],-3.2,1);resetFighter(fighters[1],3.2,-1);
+  fighters[0].wins=0;fighters[1].wins=0;
+  fighters[1].ai=null;
+  setFighterNames(currentNick("青衫客"),"緋衣客");
+  $("who1").textContent="P1";$("who2").textContent="AI";
+  $("btnCreate").disabled=false;$("btnJoin").disabled=false;
+  updateHUD();
+  if(reason)netMsg('<span class="err">'+escHtml(reason)+'</span>已回到主畫面，可以重新開房、輸入房號加入，或先單人對 AI。');
+  if(reason)netStatus(reason,false);else hideNetStatus();
+  /* 房主回主畫面後用同一房號重新開房等對手（紀錄未刪） */
+  if(wasHost)maybeRestoreHostRoom();
+}
+function armDisconnectReturn(reason,waitMs){
+  if(net.disconnectTimer)clearTimeout(net.disconnectTimer);
+  net.disconnectDeadline=Date.now()+waitMs;
+  net.disconnectTimer=setTimeout(function(){
+    net.disconnectTimer=null;
+    if(!net.connected&&isNetMode())
+      returnToMenu((reason||"連線中斷")+"，重連逾時");
+  },waitMs);
+}
+function onNetDisconnect(reason,immediate){
   if(!net.connected&&!isNetMode())return;
   var wasConnected=net.connected;
+  var oldConn=net.conn;
   net.connected=false;net.conn=null;
+  try{if(oldConn)oldConn.close();}catch(e){} /* 停滯判定時主動關舊連線，重連才進得來 */
   net.remoteMove=0;net.remoteBlock=false;
   if(!isNetMode()){
     if(net.joinTimeout){clearTimeout(net.joinTimeout);net.joinTimeout=null;}
@@ -2914,17 +3132,31 @@ function onNetDisconnect(reason){
     return;
   }
   net.paused=true;
+  var msg=reason||(net.role==="host"?"對手已斷線":"與房主斷線");
+  if(immediate){
+    /* 對手主動離開：不用等重連，提示後直接回主畫面 */
+    showNetLost(msg+"，回到主畫面…");
+    showBanner("連線中斷","回到主畫面",1600);
+    armDisconnectReturn(msg,1800);
+    return;
+  }
   if(net.role==="host"){
-    netStatus((reason||"對手斷線")+"・等待對手以房號 "+net.code+" 重連…",false);
-    showBanner("連線中斷","等待對手重連，戰局暫停",1800);
+    netStatus(msg+"・等待對手以房號 "+net.code+" 重連…",false);
+    showBanner("連線中斷","等待對手重連",1800);
+    showNetLost(msg+"。等待對手以房號 "+net.code+" 重連（12 秒），逾時自動回主畫面；也可以直接按下方按鈕離開。");
+    armDisconnectReturn(msg,12000);
   }else if(net.transport==="https-sig"){
-    /* Fallback-channel links cannot auto-reconnect; rejoining by room
-       code from the menu is one tap. */
-    netStatus((reason||"與房主斷線")+"・回選單重新輸入房號加入即可",false);
-    showBanner("連線中斷","回選單重新加入",2200);
+    /* 備援通道無法自動重連：短暫提示後回主畫面重新加入 */
+    netStatus(msg+"・回主畫面重新加入",false);
+    showBanner("連線中斷","回到主畫面",1800);
+    showNetLost(msg+"。此連線方式無法自動重連，將回主畫面，請重新輸入房號加入。");
+    armDisconnectReturn(msg,3000);
   }else{
-    netStatus((reason||"與房主斷線")+"・自動重連中…",false);
-    showBanner("連線中斷","自動重連中，戰局暫停",1800);
+    netStatus(msg+"・自動重連中…",false);
+    showBanner("連線中斷","自動重連中",1800);
+    showNetLost(msg+"。自動重連中（12 秒），逾時自動回主畫面；也可以直接按下方按鈕離開。");
+    net.reconnectTries=0;
+    armDisconnectReturn(msg,12000);
     scheduleGuestReconnect();
   }
 }
@@ -2934,8 +3166,8 @@ function scheduleGuestReconnect(){
     net.reconnectTimer=null;
     if(net.connected||net.role!=="guest")return;
     net.reconnectTries++;
-    if(net.reconnectTries>10){
-      netStatus("重連失敗・點此再試，或回主選單重新加入",false);
+    if(net.reconnectTries>4){ /* 約 12 秒上限，逾時回主畫面不卡住 */
+      returnToMenu("重連失敗");
       return;
     }
     if(!net.peer||net.peer.destroyed){
@@ -2946,8 +3178,7 @@ function scheduleGuestReconnect(){
         peer.on("disconnected",function(){try{peer.reconnect();}catch(e){}});
         peer.on("error",function(err){
           if(net.connected)return;
-          if(isBrokerError(err))
-            netStatus("重連失敗・點此再試，或回選單重新加入",false);
+          if(isBrokerError(err))scheduleGuestReconnect();
         });
       });
     }else{
@@ -2956,6 +3187,19 @@ function scheduleGuestReconnect(){
     scheduleGuestReconnect();
   },2600);
 }
+/* 連線停滯看門狗：對方分頁被關／凍結時 close 事件可能永遠不來，
+   靠心跳時間戳判定斷線，走同一條回主畫面路徑。 */
+setInterval(function(){
+  if(!isNetMode()||net.paused||game.phase==="menu")return;
+  var now=Date.now();
+  if(net.role==="guest"){
+    if(net.lastSnapAt&&now-net.lastSnapAt>7000)
+      onNetDisconnect("與房主連線逾時");
+  }else if(net.role==="host"&&net.connected){
+    if(net.lastInputAt&&now-net.lastInputAt>7000)
+      onNetDisconnect("對手連線逾時");
+  }
+},1000);
 function sendSnapshot(){
   if(net.role!=="host"||!net.conn||!net.conn.open)return;
   var fs=fighters.map(function(f){
@@ -3072,20 +3316,20 @@ function applyGuestSnapshot(dt){
       var hitX=f.x,hitY=PLATFORM_Y+f.y+1.25;
       if(drop<=3&&cur.state==="block"){
         SFX.block();burst(hitX,hitY,0.25,0xbfe6ff,40,3.8,2.8);buzz(12);
-        spawnRing(hitX,hitY,0.3,0x9fd4ff);f.recoil=Math.max(f.recoil,0.35);
+        spawnRing(hitX,hitY,0.3,0x9fd4ff);f.recoil=Math.max(f.recoil,0.55);
+        game.hitstop=Math.max(game.hitstop,0.07);
+        if(!reducedMotion){game.shake=Math.max(game.shake,0.2);
+          camKick.vx+=fighters[1-fi].facing*1.1;fovPunch=Math.max(fovPunch,0.9);}
+        screenFlash(0.2);
       }else{
-        f.flash=1;f.recoil=Math.max(f.recoil,clamp(drop/9,0.55,1.6));
+        f.flash=1;f.recoil=Math.max(f.recoil,clamp(drop/7,0.8,1.9));
         SFX.hit(drop>=10);
         burst(hitX,hitY,0.25,fighters[1-fi].cfg.hitFx||0xffe9b0,drop>=10?112:64,5.2,4.0);
         spawnHitFlash(hitX,hitY,drop>=10?0xffd76a:0xfff3c4,drop>=10?2.3:1.55);
         burst(hitX,hitY,0.25,0xffe9b0,drop>=10?40:22,3.0,2.5);
-        if(drop>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);
-          screenFlash(0.42);fovPunch=Math.max(fovPunch,2.8);}
-        else screenFlash(0.1);
-        bloomPulse=Math.max(bloomPulse,drop>=10?0.75:0.35);
+        if(drop>=10){spawnRing(hitX,hitY,0.3,0xffd76a);spawnRing(hitX,hitY,0.34,0xffffff);}
         buzz(drop>=14?48:(drop>=10?32:16));
-        game.hitstop=Math.max(game.hitstop,drop>=14?0.15:(drop>=10?0.11:0.065));
-        game.shake=Math.max(game.shake,reducedMotion?0:(drop>=14?0.38:(drop>=10?0.26:0.14)));
+        impactFeedback(fighters[1-fi].facing,drop);
       }
       spawnDmg(f,drop,drop<=3&&cur.state==="block"?"#cfd8e6":(drop>=10?"#ff9a5c":"#ffd76a"));
     }
@@ -3272,11 +3516,8 @@ $("btnCopyInvite").addEventListener("click",function(){
     "也可以把 ?room="+code+" 加在遊戲連結後面開啟，會自動帶入房號。";
   copyTextToClipboard(text,function(){$("btnCopyInvite").textContent="已複製邀請文字";});
 });
-$("netStatus").addEventListener("click",function(){
-  if(net.role==="guest"&&!net.connected&&isNetMode()){
-    net.reconnectTries=0;scheduleGuestReconnect();
-    netStatus("重新連接中…",false);
-  }
+$("btnNetLostHome").addEventListener("click",function(){
+  ensureAudio();returnToMenu("已離開連線對戰");
 });
 $("btnRematch").addEventListener("click",function(){
   tryFullscreen();
@@ -3288,28 +3529,17 @@ $("btnRematch").addEventListener("click",function(){
       try{net.conn.send({type:"rematch"});}catch(e){}
       $("endSub").textContent="已送出再戰請求，等待房主開局…";
     }else{
-      $("endSub").textContent="連線已中斷，請回主選單重新加入";
+      returnToMenu("連線已中斷");
     }
   }else startMatch("ai");
 });
 $("btnBoard").addEventListener("click",function(){ensureAudio();toggleBoard();});
 $("btnBoardEnd").addEventListener("click",function(){
-  leaveNet();
-  $("endScreen").classList.add("hidden");$("menu").classList.remove("hidden");
-  game.phase="menu";game.mode="menu";
-  resetFighter(fighters[0],-3.2,1);resetFighter(fighters[1],3.2,-1);
-  fighters[0].wins=0;fighters[1].wins=0;updateHUD();
+  returnToMenu("");
   toggleBoard(true);
-  maybeRestoreHostRoom();
 });
 $("btnMenu").addEventListener("click",function(){
-  leaveNet();
-  $("endScreen").classList.add("hidden");$("menu").classList.remove("hidden");
-  game.phase="menu";game.mode="menu";
-  resetFighter(fighters[0],-3.2,1);resetFighter(fighters[1],3.2,-1);
-  fighters[0].wins=0;fighters[1].wins=0;updateHUD();
-  /* Back at the menu: resurrect the remembered host room, same code. */
-  maybeRestoreHostRoom();
+  returnToMenu("");
 });
 /* ?room=CODE prefill (shared link). A guest link wins
    over restoring our own remembered host room. Otherwise, if this device
@@ -3419,7 +3649,8 @@ function updateFighterVisual(f,foe,dt,time){
         f.dodgeDir=f.facing;
         if(!reducedMotion)spawnSpeedLines(f);
         SFX.ultSlash(stage);
-        game.shake=Math.max(game.shake,reducedMotion?0:(isFinal?0.3:0.09));
+        if(!reducedMotion){game.shake=Math.max(game.shake,isFinal?0.62:0.2);
+          camKick.vx+=f.facing*(isFinal?3.2:1.2);camKick.vy+=isFinal?0.8:0.25;}
         bloomPulse=Math.max(bloomPulse,isFinal?0.9:0.4);
         if(isFinal){ /* closing strike: shockwave + leaves + flash */
           var fx=(f.x+foe.x)/2,fy=PLATFORM_Y+foe.y+1.2;
@@ -3535,8 +3766,8 @@ function updateFighterVisual(f,foe,dt,time){
     f.modelRoot.position.y=PLATFORM_Y+f.y+piv*(1-Math.cos(theta))+Math.sin(ru*Math.PI)*0.34;
   }else if(f.recoil>0.003){
     /* graded lean-back recoil around screen-plane axis */
-    f.modelRoot.rotation.z=-f.facing*f.recoil*0.13;
-    f.recoil*=Math.exp(-7.5*dt);
+    f.modelRoot.rotation.z=-f.facing*Math.min(f.recoil,1.3)*0.24; /* 後仰約 11–18 度 */
+    f.recoil*=Math.exp(-5.2*dt);
   }else f.modelRoot.rotation.z=0;
   /* hit flash + invulnerability translucency/rim glow on real materials:
      while rolling (or otherwise invulnerable) the body goes semi-transparent
@@ -3544,7 +3775,7 @@ function updateFighterVisual(f,foe,dt,time){
   var invulnFx=f.state==="dodge"||(f.invuln>0&&game.phase==="fight");
   var wantAlpha=invulnFx?0.6:1;
   f.dodgeAlpha=lerp(f.dodgeAlpha,wantAlpha,1-Math.exp(-18*dt));
-  if(f.flash>0)f.flash=Math.max(0,f.flash-dt*3.4);
+  if(f.flash>0)f.flash=Math.max(0,f.flash-dt*2.0); /* 閃白拉長到約 0.5 秒 */
   if(f.mats.length&&(f.flash>0||f.flashWas||invulnFx||f.dodgeAlpha<0.995)){
     for(var mi=0;mi<f.mats.length;mi++){
       var mm=f.mats[mi];
@@ -3554,7 +3785,7 @@ function updateFighterVisual(f,foe,dt,time){
       if(!mm.emissive)continue;
       if(f.flash>0){
         mm.emissive.setHex(0xfff1dc);
-        mm.emissiveIntensity=f.flash*0.9;
+        mm.emissiveIntensity=f.flash*1.2;
       }else if(invulnFx){
         mm.emissive.setHex(f.cfg.trail);
         mm.emissiveIntensity=0.38+0.22*Math.sin(time*30);
@@ -3638,7 +3869,7 @@ function updateFighter(f,foe,dt,time){
       if((f.state!=="attack"&&f.state!=="ult")||!f.action)break;
       if(f.state==="attack"&&!isAirborne(f)){
         var a=f.action;
-        f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*(a.lunge||1.15):lerp(f.vx,0,1-Math.exp(-9*dt));
+        f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*((a.lunge||1.15)*1.55+0.35):lerp(f.vx,0,1-Math.exp(-9*dt)); /* 前衝加速：劍到人到 */
       }
       if(f.t>=f.action.dur){
         if(f.buffered&&game.phase==="fight"){
@@ -3682,7 +3913,8 @@ function updateFighter(f,foe,dt,time){
           spawnGroundRing(f.x,f.cfg.trail,true);
           spawnRing(f.x,PLATFORM_Y+0.35,0.3,f.cfg.trail);
           burst(f.x,PLATFORM_Y+0.3,0.3,f.cfg.trail,34,3.6,2.4);
-          game.shake=Math.max(game.shake,reducedMotion?0:0.16);buzz(20);
+          if(!reducedMotion){game.shake=Math.max(game.shake,0.34);camKick.vy-=0.7;}
+          screenFlash(0.3);buzz(20);
         }
         setState(f,"idle");
       }
@@ -3765,10 +3997,12 @@ function frame(){
         fpsAcc=0;fpsN=0;fpsWatchT=0;
       }
     }
-    var scale=1;
+    var scale=1,hitstopActive=game.hitstop>0;
     if(game.hitstop>0){game.hitstop-=realDt;scale=0.07;}
     else if(game.slowmo>0){game.slowmo-=realDt;scale=0.28;}
     var dt=realDt*scale;
+    /* 頓幀只凍角色，火花／衝擊波照常飛，衝擊感不被吃掉 */
+    var fxDt=hitstopActive?realDt:dt;
     lastDt=Math.max(dt,0.0001);
 
     assembleInput();
@@ -3839,14 +4073,14 @@ function frame(){
       updateFighter(fighters[1],fighters[0],dt,elapsed);
       separateFighters();
     }
-    updateSparks(dt);
-    updateHitFlashes(dt);
+    updateSparks(fxDt);
+    updateHitFlashes(fxDt);
     updateLeaves(realDt,elapsed);
-    updateRings(dt);
-    updateDust(dt);
-    updateSlashes(dt);
-    updateStreaks(dt);
-    updateMeteors(dt);
+    updateRings(fxDt);
+    updateDust(fxDt);
+    updateSlashes(fxDt);
+    updateStreaks(fxDt);
+    updateMeteors(fxDt);
     document.body.classList.toggle("cine",
       fighters[0].state==="ult"||fighters[1].state==="ult");
     updateSpeedLines(dt);
@@ -3903,12 +4137,16 @@ function frame(){
     var ck=1-Math.exp(-camRate*realDt);
     camX=lerp(camX,wantX,ck);
     camDist=lerp(camDist,wantDist,ck);
-    game.shake=Math.max(0,game.shake-realDt*1.25);
-    var shx=reducedMotion?0:(Math.random()-0.5)*game.shake;
-    var shy=reducedMotion?0:(Math.random()-0.5)*game.shake*0.7;
+    game.shake=Math.max(0,game.shake-realDt*2.1);
+    /* 方向性衝擊彈簧：被砍的方向推鏡頭，再彈回來（不是純隨機抖） */
+    camKick.vx+=(-camKick.x*95-camKick.vx*11)*realDt;
+    camKick.vy+=(-camKick.y*95-camKick.vy*11)*realDt;
+    camKick.x+=camKick.vx*realDt;camKick.y+=camKick.vy*realDt;
+    var shx=reducedMotion?0:(Math.random()-0.5)*game.shake*0.55+camKick.x*0.14;
+    var shy=reducedMotion?0:(Math.random()-0.5)*game.shake*0.4+camKick.y*0.12;
     camera.position.set(camX+shx,2.05+shy,camDist);
-    camera.lookAt(camX*1.25,1.32,0);
-    if(game.shake>0.01&&!reducedMotion)camera.rotation.z+=(Math.random()-0.5)*game.shake*0.055;
+    camera.lookAt(camX*1.25+camKick.x*0.05,1.32+camKick.y*0.04,0);
+    if(game.shake>0.01&&!reducedMotion)camera.rotation.z+=(Math.random()-0.5)*game.shake*0.04+camKick.x*0.008;
     var wantFov=(window.__baseFov||42)+(reducedMotion?0:fovPunch);
     if(Math.abs(camera.fov-wantFov)>0.02){camera.fov=wantFov;camera.updateProjectionMatrix();}
 
@@ -3934,6 +4172,8 @@ window.__fight={fighters:fighters,game:game,startMatch:startMatch,tryAction:tryA
   sigListen:sigListen,sigPublish:sigPublish,attemptSigJoin:attemptSigJoin,getRoomBackend:getRoomBackend,
   sanitizeNick:sanitizeNick,currentNick:currentNick,setFighterNames:setFighterNames,
   music:music,setMuted:setMuted,SFX:SFX,applyHit:applyHit,startAttack:startAttack,
+  onNetDisconnect:onNetDisconnect,returnToMenu:returnToMenu,impactFeedback:impactFeedback,
+  camKick:camKick,SONG:SONG,
   MOVES:MOVES,actionFor:actionFor,loadBoard:loadBoard,renderBoard:renderBoard,
   recordMatchResult:recordMatchResult,toggleBoard:toggleBoard};
 }

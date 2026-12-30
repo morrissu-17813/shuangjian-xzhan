@@ -40,7 +40,7 @@
   .side.left .hpwrap{transform:skewX(-14deg);transform-origin:left}
   .side.right .hpwrap{transform:skewX(14deg);transform-origin:right}
   .hpghost,.hpfill{position:absolute;top:0;bottom:0;left:0;width:100%}
-  .hpghost{background:#b03030;transition:width .7s ease .35s}
+  .hpghost{background:linear-gradient(180deg,#ffffff,#ffe9c4);transition:width .95s ease .45s}
   .hpfill{background:linear-gradient(180deg,#fff3c4,var(--hp1) 45%,#c98a1e);transition:width .12s ease}
   .side.right .hpghost,.side.right .hpfill{left:auto;right:0}
   .side.right .hpfill{background:linear-gradient(180deg,#ffe3c4,var(--hp2) 45%,#c2541e)}
@@ -76,10 +76,12 @@
   #combo{position:fixed;top:19%;z-index:5;pointer-events:none;font-weight:900;opacity:0;transition:opacity .2s}
   #combo .n{font-size:clamp(30px,6vw,54px);color:#ffe9b0;text-shadow:0 0 18px rgba(255,170,60,.75),0 3px 10px #000}
   #combo .t{font-size:13px;letter-spacing:.5em;color:var(--gold)}
-  .dmg{position:fixed;z-index:5;pointer-events:none;font-weight:900;font-size:22px;color:#ffd76a;
-    text-shadow:0 0 10px rgba(255,150,40,.75),0 2px 6px #000;transform:translate(-50%,-50%);
-    animation:dmgPop .22s cubic-bezier(.16,1.6,.3,1)}
-  @keyframes dmgPop{0%{transform:translate(-50%,-50%) scale(1.9)}100%{transform:translate(-50%,-50%) scale(1)}}
+  .dmg{position:fixed;z-index:5;pointer-events:none;font-weight:900;font-size:30px;color:#ffd76a;
+    text-shadow:0 0 14px rgba(255,150,40,.9),0 3px 8px #000,-1px 0 0 rgba(60,20,0,.8),1px 0 0 rgba(60,20,0,.8);
+    transform:translate(-50%,-50%);animation:dmgPop .3s cubic-bezier(.16,1.6,.3,1)}
+  @keyframes dmgPop{0%{transform:translate(-50%,-72%) scale(2.35) rotate(-4deg)}
+    55%{transform:translate(-50%,-46%) scale(.92) rotate(2deg)}
+    100%{transform:translate(-50%,-50%) scale(1)}}
   .menuCredit{margin-top:14px;padding-top:10px;border-top:1px solid rgba(232,196,118,.22);
     text-align:center;font-size:10px;line-height:1.7;letter-spacing:.08em;color:rgba(243,234,216,.5)}
   .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
@@ -327,6 +329,15 @@
     border:1px solid rgba(232,196,118,.65);color:var(--ink);font-family:inherit;
     font-size:12px;letter-spacing:.22em;text-indent:.1em;cursor:pointer;border-radius:3px;
     box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,240,200,.22),0 6px 16px rgba(0,0,0,.4)}
+  /* Disconnect overlay: always offers a way back to the main menu */
+  #netLost{position:fixed;inset:0;z-index:12;display:none;align-items:center;justify-content:center;
+    background:rgba(6,4,10,.62);padding:18px}
+  #netLost.show{display:flex}
+  #netLost .box{max-width:420px;width:100%;text-align:center;background:rgba(12,10,16,.92);
+    border:1px solid var(--gold-dim);padding:24px 22px 20px;box-shadow:0 24px 70px rgba(0,0,0,.75)}
+  #netLost h2{font-size:24px;letter-spacing:.28em;text-indent:.28em;color:#ffe9b0;margin-bottom:10px}
+  #netLost p{font-size:14px;line-height:1.85;color:#e6dcc4;margin-bottom:16px}
+  #btnNetLostHome{width:100%}
   #combo .d{font-size:13px;letter-spacing:.24em;color:#ffd76a;text-shadow:0 2px 6px #000;margin-top:1px}
   #combo.pop .n{animation:comboPop .2s cubic-bezier(.16,1.7,.3,1)}
   @keyframes comboPop{0%{transform:scale(1.55)}100%{transform:scale(1)}}
@@ -428,6 +439,13 @@
       <button class="modeBtn" id="btnMenu"><b>回主選單</b><span>切換單人／連線</span></button>
       <button class="modeBtn" id="btnBoardEnd"><b>生死榜</b><span>看勝敗與死亡排行</span></button>
     </div>
+  </div>
+</div>
+<div id="netLost" role="alertdialog" aria-label="連線中斷">
+  <div class="box">
+    <h2>連線中斷</h2>
+    <p id="netLostText">對手已斷線，正在嘗試重連…</p>
+    <button class="modeBtn" id="btnNetLostHome"><b>回主畫面</b><span>不等重連，直接回主選單</span></button>
   </div>
 </div>
 <div id="touch">
