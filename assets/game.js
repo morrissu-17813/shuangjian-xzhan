@@ -170,9 +170,9 @@ function sanitizeStageId(id,fallback){
    就逐檔降（關 Bloom/降解析度/降陰影），並把裝置等級記在這台裝置，
    下次直接以該檔開局。流暢時也會緩慢升回，不犧牲操作延遲。 */
 var GFX_TIERS=[
-  {name:"ultra",      prMobile:1.75,prDesktop:2.0, bloom:true, bloomScale:0.5, bloomStrength:0.55,shadow:2048,aniso:8,reflect:true},
-  {name:"high",       prMobile:1.5, prDesktop:1.75,bloom:true, bloomScale:0.42,bloomStrength:0.46,shadow:2048,aniso:4,reflect:true},
-  {name:"balanced",   prMobile:1.3, prDesktop:1.5, bloom:true, bloomScale:0.34,bloomStrength:0.36,shadow:1024,aniso:4,reflect:false},
+  {name:"ultra",      prMobile:1.75,prDesktop:2.0, bloom:true, bloomScale:0.5, bloomStrength:0.38,shadow:2048,aniso:8,reflect:true},
+  {name:"high",       prMobile:1.5, prDesktop:1.75,bloom:true, bloomScale:0.42,bloomStrength:0.32,shadow:2048,aniso:4,reflect:true},
+  {name:"balanced",   prMobile:1.3, prDesktop:1.5, bloom:true, bloomScale:0.34,bloomStrength:0.25,shadow:1024,aniso:4,reflect:false},
   {name:"performance",prMobile:1.15,prDesktop:1.3, bloom:false,bloomScale:0.3, bloomStrength:0,   shadow:1024,aniso:2,reflect:false},
   {name:"minimum",    prMobile:1.0, prDesktop:1.15,bloom:false,bloomScale:0.25,bloomStrength:0,   shadow:512, aniso:1,reflect:false}
 ];
@@ -308,8 +308,8 @@ scene.add(sun);
 var hemi=new THREE.HemisphereLight(0x7e93bd,0x33241c,0.52);scene.add(hemi);
 var rim=new THREE.DirectionalLight(0x86c5ff,1.25);rim.position.set(8,5.5,-8);scene.add(rim);
 /* 雙色角色邊緣光：左青右緋（顏色跟著選角走，鏡像換色也跟著換） */
-var rimCharL=new THREE.DirectionalLight(0x54f2e2,1.15);rimCharL.position.set(-6,3.4,-6);scene.add(rimCharL);
-var rimCharR=new THREE.DirectionalLight(0xff3b57,1.15);rimCharR.position.set(6,3.4,-6);scene.add(rimCharR);
+var rimCharL=new THREE.DirectionalLight(0x54f2e2,0.7);rimCharL.position.set(-6,3.4,-6);scene.add(rimCharL);
+var rimCharR=new THREE.DirectionalLight(0xff3b57,0.7);rimCharR.position.set(6,3.4,-6);scene.add(rimCharR);
 /* lanternLights 由場景 builder 建立，見 stageFx */
 
 /* ===== 竹林道具 factory（程式化生成，無外部貼圖；已核准預覽） ===== */
@@ -1112,7 +1112,7 @@ function gripTexture(colorCss){
 function buildSword(cfg){
   var group=new THREE.Group();
   var steel=new THREE.MeshPhysicalMaterial({color:0xf4f9ff,roughness:0.08,metalness:1.0,
-    envMapIntensity:2.6,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.24});
+    envMapIntensity:1.6,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.08});
   var gold=new THREE.MeshStandardMaterial({color:0xc9a24d,roughness:0.26,metalness:0.95,envMapIntensity:1.7});
   var shape=new THREE.Shape();
   shape.moveTo(-0.036,0);shape.lineTo(0.036,0);shape.lineTo(0.018,0.86);
@@ -1124,7 +1124,7 @@ function buildSword(cfg){
     new THREE.MeshStandardMaterial({color:0x8fa8bc,roughness:0.2,metalness:1,envMapIntensity:1.6}));
   fuller.position.set(0,0.53,0);group.add(fuller);
   var edgeGlow=new THREE.Mesh(new THREE.BoxGeometry(0.007,0.84,0.007),
-    new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:1}));
+    new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:0.35}));
   edgeGlow.position.set(0.031,0.55,0);group.add(edgeGlow);
   var edgeGlow2=edgeGlow.clone();edgeGlow2.position.x=-0.031;group.add(edgeGlow2);
   var guard=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.022,20),gold);
@@ -1379,9 +1379,9 @@ function makeTrail(color){
         p[i*6+3]=bx;p[i*6+4]=by;p[i*6+5]=bz;
         /* white-hot core at tip edge, colour wash at base edge */
         var core=1-u*0.75;
-        cc[i*8]=lerp(this.color.r,1,core*0.85)*1.55;cc[i*8+1]=lerp(this.color.g,1,core*0.85)*1.55;
-        cc[i*8+2]=lerp(this.color.b,1,core*0.85)*1.55;cc[i*8+3]=fade*0.95;
-        cc[i*8+4]=this.color.r*1.2;cc[i*8+5]=this.color.g*1.2;cc[i*8+6]=this.color.b*1.2;cc[i*8+7]=fade*0.48;
+        cc[i*8]=lerp(this.color.r,1,core*0.5)*0.8;cc[i*8+1]=lerp(this.color.g,1,core*0.5)*0.8;
+        cc[i*8+2]=lerp(this.color.b,1,core*0.5)*0.8;cc[i*8+3]=fade*0.5;
+        cc[i*8+4]=this.color.r*0.65;cc[i*8+5]=this.color.g*0.65;cc[i*8+6]=this.color.b*0.65;cc[i*8+7]=fade*0.26;
       }
       geo.attributes.position.needsUpdate=true;
       geo.attributes.color.needsUpdate=true;
@@ -1529,7 +1529,7 @@ function updateSlashes(dt){
     s.t+=dt;
     if(s.t>=s.dur){s.mesh.visible=false;s.mesh.material.opacity=0;continue;}
     var u=s.t/s.dur;
-    s.mesh.material.opacity=0.78*(1-u)*(1-u);
+    s.mesh.material.opacity=0.45*(1-u)*(1-u);
     var g=1+2.6*dt;s.mesh.scale.x*=g;s.mesh.scale.y*=g;
     s.mesh.rotation.z+=dt*3.2*(s.mesh.scale.x<0?-1:1);
   }
@@ -1759,7 +1759,7 @@ function impactFeedback(dir,dmg){
     fovPunch=Math.max(fovPunch,[1.4,2.6,3.6][tier]);
   }
   screenFlash([0.34,0.5,0.68][tier]);
-  bloomPulse=Math.max(bloomPulse,[0.5,0.75,0.95][tier]);
+  bloomPulse=Math.max(bloomPulse,[0.28,0.42,0.55][tier]);
 }
 
 /* ================= Audio (synthesized) ================= */
@@ -1924,7 +1924,7 @@ var SFX={
    AssetCache（第一次載入存本機，之後秒開）；載入失敗靜默，不擋畫面。
    場景可在 STAGES 的 music 欄位指定自己的 menu/battle 音檔。 */
 var BGM={
-  gains:{menu:0.34,battle:0.5}, /* battle 約 -6dB、menu 再低，不蓋打擊音效 */
+  gains:{menu:0.34,battle:0.58}, /* battle 156 BPM 定版，戰鼓明顯但不蓋打擊音效 */
   defaults:{menu:"assets/bgm_menu.mp3",battle:"assets/bgm_battle.mp3"},
   buffers:{},loading:{},current:null,pending:null,source:null,nodeGain:null,failed:{}
 };
@@ -1966,9 +1966,10 @@ function playBGM(track){
   if(!AC||!bgmGain)return;
   var path=bgmPathFor(track);
   if(BGM.current===track&&BGM.source&&BGM.currentPath===path)return;
-  BGM.pending=track;
+  if(BGM.pending===track&&BGM.pendingPath===path)return; /* 已在載入，勿重複排程 */
+  BGM.pending=track;BGM.pendingPath=path;
   loadBGMBuffer(path).then(function(buffer){
-    if(!buffer||!AC)return; /* 載入失敗靜默 */
+    if(!buffer||!AC){if(BGM.pending===track)BGM.pending=null;return;} /* 載入失敗靜默，允許之後重試 */
     if(BGM.pending!==track||bgmDesiredTrack()!==track)return; /* 已切走 */
     if(BGM.current===track&&BGM.source&&BGM.currentPath===path)return;
     var now=AC.currentTime;
@@ -2454,7 +2455,7 @@ function startAttack(f,actionName){
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
     spawnGroundRing(f.x,f.cfg.trail,true);
     spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
-    screenFlash(0.28);fovPunch=Math.max(fovPunch,2.0);bloomPulse=Math.max(bloomPulse,0.55);
+    screenFlash(0.28);fovPunch=Math.max(fovPunch,2.0);bloomPulse=Math.max(bloomPulse,0.3);
     buzz(24);
   }
   if(actionName==="light3"||actionName==="heavy")showMoveName(a.name);
@@ -2539,7 +2540,7 @@ function applyHit(attacker,defender,a,isUltTick){
     if(!reducedMotion){game.shake=Math.max(game.shake,0.52);
       camKick.vx+=-attacker.facing*2.6;camKick.vy+=0.7;
       fovPunch=Math.max(fovPunch,3.2);}
-    screenFlash(0.85);bloomPulse=Math.max(bloomPulse,0.9);
+    screenFlash(0.85);bloomPulse=Math.max(bloomPulse,0.5);
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.32);
     showMoveName("彈反！");
     return "parried";
@@ -4482,7 +4483,7 @@ function applyGuestSnapshot(dt){
     if(cur.state!==net.prevState[fi]){
       f.stateSeq++;
       if(cur.state==="parryPose"){
-        SFX.parry();screenFlash(0.75);bloomPulse=Math.max(bloomPulse,0.7);
+        SFX.parry();screenFlash(0.75);bloomPulse=Math.max(bloomPulse,0.38);
         spawnRing(f.x,PLATFORM_Y+f.y+1.25,0.3,0xffe9b0);
         burst(f.x,PLATFORM_Y+f.y+1.25,0.25,0xffe9b0,26,3.4,2.6);
         showMoveName("彈反！");
@@ -4950,7 +4951,7 @@ function updateFighterVisual(f,foe,dt,time){
         SFX.ultSlash(stage);
         if(!reducedMotion){game.shake=Math.max(game.shake,isFinal?0.62:0.2);
           camKick.vx+=f.facing*(isFinal?3.2:1.2);camKick.vy+=isFinal?0.8:0.25;}
-        bloomPulse=Math.max(bloomPulse,isFinal?0.9:0.4);
+        bloomPulse=Math.max(bloomPulse,isFinal?0.5:0.22);
         if(isFinal){ /* closing strike: shockwave + leaves + flash */
           var fx=(f.x+foe.x)/2,fy=PLATFORM_Y+foe.y+1.2;
           spawnRing(fx,fy,0.34,0xffe9b0);
@@ -5120,11 +5121,11 @@ function updateFighterVisual(f,foe,dt,time){
     }
     if(f.glow){
       f.glow.position.copy(tipV).lerp(baseV,0.35);
-      var glowWant=(f.state==="ult"&&f.t<1.72)?1:f.trailAlpha*0.85;
+      var glowWant=(f.state==="ult"&&f.t<1.72)?0.45:f.trailAlpha*0.38;
       f.glow.material.opacity=lerp(f.glow.material.opacity,glowWant,1-Math.exp(-18*dt));
-      var gs=0.95+f.trailAlpha*1.25+
-        ((f.state==="ult"&&f.t<0.45)?0.5+f.t*2.2:0)+
-        ((f.state==="ult"&&f.t>=0.45&&f.t<1.62)?0.9:0);
+      var gs=0.6+f.trailAlpha*0.7+
+        ((f.state==="ult"&&f.t<0.45)?0.25+f.t*1.1:0)+
+        ((f.state==="ult"&&f.t>=0.45&&f.t<1.62)?0.45:0);
       f.glow.scale.set(gs,gs,1);
     }
   }
@@ -5282,7 +5283,7 @@ function buildComposer(){
     bloomPass=new THREE.UnrealBloomPass(
       new THREE.Vector2(Math.max(2,window.innerWidth*tier.bloomScale|0),
                         Math.max(2,window.innerHeight*tier.bloomScale|0)),
-      tier.bloomStrength,0.55,QUALITY==="desktop"?0.52:0.6);
+      tier.bloomStrength,0.55,QUALITY==="desktop"?0.62:0.68);
     composer.addPass(bloomPass);
     if(THREE.OutputPass)composer.addPass(new THREE.OutputPass());
     composer.setSize(window.innerWidth,window.innerHeight);
@@ -5465,8 +5466,9 @@ function frame(){
     document.getElementById("flash").style.opacity=String(reducedMotion?0:flashLevel*0.55);
     fovPunch*=Math.exp(-6.5*realDt);
     bloomPulse*=Math.exp(-5.5*realDt);
-    if(bloomPass)bloomPass.strength=gfxTier().bloomStrength+bloomPulse*1.1;
-    hudT+=realDt;if(hudT>0.09){hudT=0;updateHUD();updateBGM();}
+    if(bloomPass)bloomPass.strength=gfxTier().bloomStrength+bloomPulse*0.55;
+    updateBGM(); /* 每幀檢查 phase：進 intro/fight/roundEnd 立刻切 156 BPM 戰鬥版，回選單切慢版 */
+    hudT+=realDt;if(hudT>0.09){hudT=0;updateHUD();}
 
     /* ambient life */
     if(!reducedMotion)for(var ui=0;ui<stageFx.updates.length;ui++)
