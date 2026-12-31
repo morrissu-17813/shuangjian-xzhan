@@ -1051,12 +1051,12 @@ window.MeshoptDecoder = MeshoptDecoder;
    assets/game.js is shared verbatim between both hosts. */
 (function(){
 "use strict";
-var VERSION="shuangjian-assets-v6"; /* bump on ANY asset change；v6: 緋衣客換 AI 生成模型（Hunyuan3D-2.1 紅衣持劍） */
+var VERSION="shuangjian-assets-v7"; /* bump on ANY asset change；v7: 緋衣客 AI 模型動畫四元數修復版 */
 var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
 var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/cover.webp",284],
   ["assets/fighter_qingshanke.glb",712],
-  ["assets/fighter_fei.glb",687],
+  ["assets/fighter_fei.glb",748],
   ["assets/sky_dusk_1k.hdr",1200],
   ["assets/cobblestone_floor_04_diff.jpg",168],
   ["assets/cobblestone_floor_04_nor_gl.jpg",220],
