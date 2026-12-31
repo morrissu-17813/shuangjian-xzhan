@@ -501,7 +501,7 @@
     <div class="tips">
       <b>武學要訣</b>：三人路數截然不同——<b>青衫客</b>沉穩重劍（蝴蝶穿花→回風拂柳→力劈華山、旋風斬擊倒、大招<b>流星趕月</b>五段突襲，青色劍氣）；
       <b>緋衣客</b>靈巧連段（緋燕掠影→紅綾雙刺雙段突刺→落英繽紛、緋月旋身三段旋斬、空中輕擊緋燕墜下劈、大招<b>緋月連斬</b>七段紅色劍光，攻速與移速更快、單段傷害較低）；
-      <b>破雲槍客</b>中距離突進（普攻<b>雲槍連刺</b>三連刺槍尖帶紫電、重擊<b>驚雷一閃</b>瞬步貫穿附雷電麻痺、空中<b>落雷槍</b>插地雷圈、彈反成功自動<b>雷紋回馬槍</b>、大招<b>九霄雷動</b>九道紫雷槍影，槍長及遠但出招收勢較慢）。
+      <b>破雲槍客</b>中距離突進（普攻<b>雲槍連刺</b>三連刺槍尖帶紫電、重擊<b>驚雷一閃</b>蓄電後瞬步貫穿，命中附<b>麻痺</b>（對手 0.66 秒無法行動、身上電弧跳動，格擋/閃避可避免）、空中<b>落雷槍</b>插地雷圈、彈反成功自動<b>雷紋回馬槍</b>、大招<b>九霄雷動</b>九道紫雷槍影，槍長及遠但出招收勢較慢）。
       出招瞬間按格擋可<b>彈反</b>令對手失衡；閃避翻滾<b>全程無敵</b>——<b>往前翻</b>貼地前滾翻可<b>穿過對手到背後</b>（落地自動轉向，繞背偷襲），攻擊落空會跳「閃避！」；<b>往後翻</b>是後空翻拉開距離。翻滾落地有短暫硬直，別貪翻。命中與格擋累積<b>氣</b>，氣滿放大招。
       連線對戰時雙方都用同一套按鍵操作自己的俠客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
     </div>
@@ -563,7 +563,7 @@
 <button id="touchToggle">觸控按鈕</button>
 <button id="btnMute" aria-label="聲音開關">♪ 聲音開</button>
 <div id="errBox"></div>
-<script src="assets/three.min.js?v=19"></script>
+<script src="assets/three.min.js?v=20"></script>
 <script>
 /* meshoptimizer reference decoder (MIT, inlined: EXT_meshopt_compression
    decoding with no extra asset file, so the room iframe embed keeps working) */
@@ -1056,7 +1056,7 @@ window.MeshoptDecoder = MeshoptDecoder;
    assets/game.js is shared verbatim between both hosts. */
 (function(){
 "use strict";
-var VERSION="shuangjian-assets-v19"; /* bump on ANY asset change；v19: 第三角色破雲槍客（Meshy 綁骨模型程序上色＋戰鬥動畫重定向、紫雲神槍、雷電特效、頭像），程式/素材同版 cache-busting+版號顯示 */
+var VERSION="shuangjian-assets-v20"; /* bump on ANY asset change；v20: 驚雷一閃三段可辨＋麻痺電弧纏身、九霄雷動移除方形氣場改貼身電弧＋地面雷圈，程式/素材同版 cache-busting+版號顯示 */
 var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/fighter_poyun.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_poyun.glb.part0.txt", "assets/b64/fighter_poyun.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/portrait_poyun.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_poyun.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
 var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/cover.webp",284],
@@ -1075,7 +1075,7 @@ var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/wood_planks_grey_rough.jpg",20],
   ["assets/portrait_qing.webp",40],
   ["assets/portrait_fei.webp",42],
-  ["assets/portrait_poyun.webp",30],
+  ["assets/portrait_poyun.webp",43],
   ["assets/bgm_menu.mp3",836],
   ["assets/bgm_battle.mp3",395],
   ["assets/peerjs.min.js",88]];
@@ -1258,7 +1258,7 @@ window.AssetCache.ready=preload();
 /* Start the game right away: its loaders await AssetCache per asset,
    so there is no need to block the menu on the full preload. */
 var s=document.createElement("script");
-s.src="assets/game.js?v=19"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
+s.src="assets/game.js?v=20"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
 s.onload=function(){var b=el("bootLoading");if(b)b.remove();};
 s.onerror=function(){
   var b=el("bootLoading");

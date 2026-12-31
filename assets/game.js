@@ -1900,8 +1900,9 @@ function applySpearPose(f,dt,time){
 /* afterimage streaks for dash / ult */
 var streakPool=[];
 for(var sti2=0;sti2<16;sti2++){
-  var stm=new THREE.Mesh(new THREE.PlaneGeometry(0.62,1.72),
-    new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false,
+  /* 軟邊橢圓光暈（徑向漸層貼圖）：舊版無貼圖純色面片會變成方格遮住人物，已移除 */
+  var stm=new THREE.Mesh(new THREE.PlaneGeometry(0.78,1.9),
+    new THREE.MeshBasicMaterial({color:0xffffff,map:spriteTex,transparent:true,opacity:0,depthWrite:false,
       blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
   stm.visible=false;stm.renderOrder=4;scene.add(stm);
   streakPool.push({mesh:stm,t:0});
@@ -1911,7 +1912,7 @@ function spawnStreak(f,colorHex){
   var s=streakPool[streakCursor];streakCursor=(streakCursor+1)%streakPool.length;
   s.t=0;s.mesh.visible=true;
   s.mesh.material.color.setHex(colorHex);
-  s.mesh.material.opacity=0.30;
+  s.mesh.material.opacity=0.15;
   s.mesh.position.set(f.x,PLATFORM_Y+f.y+0.92,0.05);
   s.mesh.rotation.z=clamp(-f.vx*0.045,-0.4,0.4);
 }
@@ -1919,7 +1920,7 @@ function updateStreaks(dt){
   for(var i=0;i<streakPool.length;i++){
     var s=streakPool[i];if(!s.mesh.visible)continue;
     s.t+=dt;
-    s.mesh.material.opacity=Math.max(0,0.30-s.t*0.85);
+    s.mesh.material.opacity=Math.max(0,0.15-s.t*0.42);
     s.mesh.scale.x=1+s.t*1.6;
     if(s.t>0.38){s.mesh.visible=false;s.mesh.scale.x=1;}
   }
@@ -1981,7 +1982,8 @@ function spawnGhost(f){
   if(!f.ghostPool||!f.ghostPool.length)return;
   var g=f.ghostPool[f.ghostCursor];f.ghostCursor=(f.ghostCursor+1)%f.ghostPool.length;
   g.t=0;g.active=true;g.sx=f.x;g.sy=f.y;
-  g.mat.opacity=0.26;
+  g.baseOp=(f.cfg.charId==="poyun")?0.12:0.17; /* 殘影分身淡一點，三角色都不疊成色塊遮人物 */
+  g.mat.opacity=g.baseOp;
   for(var i=0;i<g.meshes.length;i++){
     g.meshes[i].visible=true;
     g.meshes[i].position.set(0,0,-0.03);
@@ -1995,16 +1997,16 @@ function updateGhosts(f,dt){
     var u=g.t/g.dur;
     if(u>=1){g.active=false;g.mat.opacity=0;
       for(var j=0;j<g.meshes.length;j++)g.meshes[j].visible=false;continue;}
-    g.mat.opacity=0.26*Math.pow(1-u,1.1);
+    g.mat.opacity=(g.baseOp||0.26)*Math.pow(1-u,1.1);
     for(var k=0;k<g.meshes.length;k++)
       g.meshes[k].position.set(g.sx-f.x,g.sy-f.y,-0.03);
   }
 }
 var speedPool=[];
 for(var spi=0;spi<28;spi++){
-  var spm=new THREE.Mesh(new THREE.PlaneGeometry(0.62,0.035),
-    new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false,
-      blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
+  var spm=new THREE.Mesh(new THREE.PlaneGeometry(0.72,0.09),
+    new THREE.MeshBasicMaterial({color:0xffffff,map:spriteTex,transparent:true,opacity:0,depthWrite:false,
+      blending:THREE.AdditiveBlending,side:THREE.DoubleSide})); /* 軟邊速度線，無硬邊方條 */
   spm.visible=false;spm.renderOrder=6;scene.add(spm);
   speedPool.push({mesh:spm,t:0,dur:0.3,vx:0});
 }
@@ -2679,8 +2681,8 @@ var MOVES={
       thrust:true,lightning:true,stepIn:0.14,lunge:1.5,name:"雲槍挑月"},
     light3:{dur:0.68,hitAt:[0.30,0.46],dmg:9,range:1.95,stun:0.42,push:4.2,qi:10,knock:true,clip:"light3",angle:-1.2,
       lightning:true,stepIn:0.12,lunge:1.4,name:"破雲迴槍"},
-    heavy:{dur:0.74,hitAt:[0.20,0.36],dmg:13,range:2.6,stun:0.66,push:3.4,qi:12,clip:"heavy",angle:0,
-      thrust:true,lightning:true,paralyze:true,dash:7.4,stepIn:0,lunge:1.2,name:"驚雷一閃"},
+    heavy:{dur:0.92,hitAt:[0.30,0.48],dmg:13,range:2.7,stun:0.66,push:3.4,qi:12,clip:"heavy",angle:0,
+      thrust:true,lightning:true,paralyze:true,dash:8.2,stepIn:0,lunge:1.2,name:"驚雷一閃"}, /* 蓄電0.30s→瞬步突進→雷爆麻痺，三段可辨 */
     jumpAtk:{dur:0.54,hitAt:[0.14,0.38],dmg:10,range:1.85,stun:0.40,push:3.4,qi:9,clip:"jumpAtk",angle:1.5,
       slam:true,lightning:true,stepIn:0,lunge:0,name:"落雷槍"},
     counter:{dur:0.52,hitAt:[0.14,0.30],dmg:9,range:2.25,stun:0.45,push:4.6,qi:6,knock:true,clip:"light3",angle:0,
@@ -2836,6 +2838,13 @@ function startAttack(f,actionName){
   SFX.swing(actionName==="heavy"||actionName==="ult",f.cfg.charId==="fei");
   if(f.cfg.charId==="poyun"&&(actionName==="heavy"||actionName==="counter"))
     SFX.lightning(actionName==="heavy");
+  if(actionName==="heavy"&&a.paralyze){ /* 驚雷一閃起手蓄電：槍尖電弧聚集＋地面雷紋，先讓玩家看見要出招 */
+    f.dashStartX=f.x;f.chargeFxT=0;f.dashFxT=0;
+    spawnLightningBurst(f.x+f.facing*0.85,PLATFORM_Y+f.y+1.38,f.cfg.trail,6,0.65);
+    spawnRing(f.x+f.facing*0.6,PLATFORM_Y+f.y+1.35,0.32,f.cfg.trail);
+    spawnGroundLightning(f.x,f.cfg.trail,0.85);
+    screenFlash(0.16);buzz(14);
+  }
   if(a.slam)f.vy=Math.min(f.vy,-7.2); /* 緋燕墜: dive straight down */
   if(actionName==="ult"){
     /* 蓄勢: step back, held breath, slow motion, camera pushes in
@@ -2847,6 +2856,7 @@ function startAttack(f,actionName){
     SFX.ultCharge();SFX.ult();showMoveName(a.name);
     if(!reducedMotion)game.slowmo=Math.max(game.slowmo,0.42);
     spawnGroundRing(f.x,f.cfg.trail,true);
+    if(f.cfg.charId==="poyun")spawnGroundLightning(f.x,f.cfg.trail,1.25); /* 九霄雷動蓄勢：地面雷圈，不用方形氣場 */
     spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
     screenFlash(0.28);fovPunch=Math.max(fovPunch,2.0);bloomPulse=Math.max(bloomPulse,0.3);
     buzz(24);
@@ -2863,11 +2873,12 @@ function tryAction(f,act){
   if(act==="light"&&isAirborne(f)&&(f.state==="jump")){
     startAttack(f,"jumpAtk");return;
   }
-  if(f.state==="attack"&&act==="light"){
-    /* combo buffer during recovery */
+  if(f.state==="attack"&&(act==="light"||act==="heavy")){
+    /* combo buffer during recovery（重擊也緩衝，連段中按重擊不會被吃掉） */
     var a=f.action;
     if(a&&f.t>a.hitAt[1]-0.05&&f.t<a.dur){
-      if(f.actionName==="light1")f.buffered="light2";
+      if(act==="heavy")f.buffered="heavy";
+      else if(f.actionName==="light1")f.buffered="light2";
       else if(f.actionName==="light2")f.buffered="light3";
       f.bufferT=0.4;
     }
@@ -2989,9 +3000,13 @@ function applyHit(attacker,defender,a,isUltTick){
   }else{
     setState(defender,"hitstun");defender.stunDur=a.stun;
     defender.vx=attacker.facing*a.push*1.4;
-    if(a.paralyze){ /* 驚雷一閃麻痺：較長硬直＋電弧纏身提示 */
-      spawnFloatText(defender,"麻痺！","#c4b5fd",40);
+    if(a.paralyze){ /* 驚雷一閃麻痺：0.66s 無法行動＋電弧纏身跳動（updateFighterVisual 持續放弧） */
+      defender.paralyzeT=a.stun;defender.paralyzeFxT=0;
+      spawnFloatText(defender,"麻痺！","#c4b5fd",44);
       spawnRing(defender.x,PLATFORM_Y+defender.y+1.15,0.3,attacker.cfg.trail);
+      spawnGroundLightning(defender.x,attacker.cfg.trail,0.95);
+      game.hitstop=Math.max(game.hitstop,0.09);
+      if(!reducedMotion)game.shake=Math.max(game.shake,0.34);
     }
     if(isAirborne(defender))defender.vy=Math.max(defender.vy,1.6);
   }
@@ -4763,6 +4778,7 @@ function guestPredict(act){
   if(act==="light"||act==="heavy"){
     var name=act==="light"?"light1":"heavy";
     f.action=actionFor(f,name);f.actionName=name;f.state="attack";f.t=0;f.slashSpawned=false;f.tickIdx=0;
+    f.dashStartX=f.x;f.chargeFxT=0;f.dashFxT=0;
     f.stateSeq++;net.pred={until:now+320};SFX.swing(act==="heavy",f.cfg.charId==="fei");
     if(act==="heavy"&&f.cfg.charId==="poyun")SFX.lightning(true);
     if(act==="heavy"&&f.action)showMoveName(f.action.name);
@@ -4895,11 +4911,16 @@ function applyGuestSnapshot(dt){
       }else if(cur.state==="down"||cur.state==="ko"){
         spawnDust(f.x,PLATFORM_Y+0.05,8,1.2,0.9);
       }
+      if(cur.state==="hitstun"&&(cur.stunDur||0)>=0.6&&fighters[1-fi].cfg.charId==="poyun"){
+        f.paralyzeT=cur.stunDur;f.paralyzeFxT=0; /* 客人端麻痺電弧纏身同步 */
+        spawnFloatText(f,"麻痺！","#c4b5fd",44);
+      }
       net.prevState[fi]=cur.state;
     }
     if((cur.state==="attack"||cur.state==="ult")&&cur.actionName!==net.prevAction[fi]){
       if(fi===0){ /* opponent swing; own was predicted locally */
         SFX.swing(cur.actionName==="heavy"||cur.actionName==="ult",f.cfg.charId==="fei");
+        if(cur.actionName==="heavy"&&f.cfg.charId==="poyun")SFX.lightning(true);
         var oa=actionFor(f,cur.actionName);
         if(oa&&(cur.actionName==="light3"||cur.actionName==="heavy"))showMoveName(oa.name);
         if(cur.actionName==="ult"&&oa){showMoveName(oa.name);screenFlash(0.35);
@@ -5430,17 +5451,73 @@ function updateFighterVisual(f,foe,dt,time){
         spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,0xffe9b0);}
     }else if(f.t<(f.action.sheatheAt||1.62)){ /* strikes: streaks + afterimages between cuts */
       f.streakT-=dt;
-      if(f.streakT<=0){f.streakT=0.032;spawnStreak(f,f.cfg.trail);}
+      if(f.streakT<=0){
+        if(f.cfg.charId==="poyun"){ /* 九霄雷動：貼身電弧線條＋地面雷圈，不疊方形氣場遮人物 */
+          f.streakT=0.05;
+          var bx=f.x+rand(-0.36,0.36);
+          spawnLightning(bx,PLATFORM_Y+f.y+rand(0.1,0.5),bx+rand(-0.2,0.2),
+            PLATFORM_Y+f.y+rand(1.2,1.8),f.cfg.trail,0.038,0.17,0.4);
+          if(Math.random()<0.35)spawnGroundLightning(f.x,f.cfg.trail,rand(0.8,1.15));
+        }else{f.streakT=0.032;spawnStreak(f,f.cfg.trail);}
+      }
+    }
+  }
+  /* 麻痺電弧纏身：命中後整段硬直身上電弧跳動，看得出被麻痺 */
+  if(f.paralyzeT>0){
+    f.paralyzeT-=dt;f.paralyzeFxT=(f.paralyzeFxT||0)-dt;
+    if(f.paralyzeFxT<=0){
+      f.paralyzeFxT=0.055;
+      var px=f.x+rand(-0.34,0.34);
+      spawnLightning(px,PLATFORM_Y+f.y+rand(0.15,0.6),px+rand(-0.22,0.22),
+        PLATFORM_Y+f.y+rand(1.15,1.75),0xa78bfa,0.04,0.16,0.44);
+      if(Math.random()<0.6)
+        spawnLightning(f.x-0.38,PLATFORM_Y+f.y+rand(0.5,1.5),
+          f.x+0.38,PLATFORM_Y+f.y+rand(0.5,1.5),0xc4b5fd,0.032,0.14,0.44);
+    }
+  }
+  /* 驚雷一閃三段特效（單人/房主/客人預測共用 visual 路徑）：
+     蓄電（電弧匯聚槍尖）→ 瞬步（殘影＋紫白電弧軌跡帶）→ 命中雷爆（applyHit） */
+  if(f.state==="attack"&&f.action&&f.action.paralyze){
+    var ha=f.action,tipX=f.x+f.facing*0.95,tipY=PLATFORM_Y+f.y+1.36;
+    if(f.t<ha.hitAt[0]-0.06){ /* 蓄電 */
+      f.chargeFxT=(f.chargeFxT||0)-dt;
+      if(f.chargeFxT<=0){
+        f.chargeFxT=0.04;
+        var ca=Math.random()*Math.PI*2,cr=rand(0.55,1.05);
+        spawnLightning(f.x+Math.cos(ca)*cr,PLATFORM_Y+f.y+1.1+Math.sin(ca)*cr*0.75,
+          tipX,tipY,f.cfg.trail,0.04,0.15);
+        if(Math.random()<0.5)
+          spawnLightning(tipX+rand(-0.15,0.15),tipY+rand(-0.15,0.15),
+            tipX+f.facing*rand(0.3,0.7),tipY+rand(-0.25,0.25),0xffffff,0.03,0.12);
+      }
+    }else if(f.t<=ha.hitAt[1]+0.06){ /* 瞬步突進 */
+      f.dashFxT=(f.dashFxT||0)-dt;
+      if(f.dashFxT<=0){
+        f.dashFxT=0.028;
+        spawnGhost(f);
+        var dy=PLATFORM_Y+f.y+rand(0.45,1.6);
+        spawnLightning(f.x-f.facing*rand(0.9,1.5),dy,f.x+f.facing*0.75,dy+rand(-0.18,0.18),
+          Math.random()<0.4?0xffffff:f.cfg.trail,0.05,0.2);
+        f.dodgeDir=f.facing;
+        if(!reducedMotion&&Math.random()<0.6)spawnSpeedLines(f);
+      }
     }
   }
   /* slash arc at strike moment (per-move angle; 緋衣客 double/petal/spin) */
   if(f.state==="attack"&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
     f.slashSpawned=true;
     var ma=f.action;
-    if(ma.thrust){ /* 槍術突刺不用劍弧/殘影帶：只留槍尖電弧，不糊人物 */
+    if(ma.thrust){ /* 槍術突刺不用劍弧：槍尖電弧；驚雷一閃再加紫白軌跡帶＋大雷爆 */
       spawnLightning(f.x+f.facing*0.5,PLATFORM_Y+f.y+1.32,
-        f.x+f.facing*ma.range*0.8,PLATFORM_Y+f.y+1.28,f.cfg.trail,ma.dash?0.06:0.04,0.16);
-      if(ma.dash)spawnLightningBurst(f.x+f.facing*0.9,PLATFORM_Y+f.y+1.3,f.cfg.trail,5,0.9);
+        f.x+f.facing*ma.range*0.85,PLATFORM_Y+f.y+1.28,f.cfg.trail,ma.paralyze?0.095:(ma.dash?0.06:0.04),ma.paralyze?0.3:0.16);
+      if(ma.paralyze){
+        spawnMeteor((f.dashStartX==null?f.x-f.facing*1.6:f.dashStartX),PLATFORM_Y+f.y+1.3,
+          f.x+f.facing*1.15,PLATFORM_Y+f.y+1.3,f.cfg.trail,true);
+        spawnLightningBurst(f.x+f.facing*1.05,PLATFORM_Y+f.y+1.3,f.cfg.trail,9,1.25);
+        spawnHitFlash(f.x+f.facing*1.05,PLATFORM_Y+f.y+1.3,0xffffff,1.9);
+        if(!reducedMotion)game.shake=Math.max(game.shake,0.3);
+        screenFlash(0.22);buzz(26);
+      }else if(ma.dash)spawnLightningBurst(f.x+f.facing*0.9,PLATFORM_Y+f.y+1.3,f.cfg.trail,5,0.9);
     }else{
       spawnSlash(f,f.cfg.trail,ma.dmg>=10||!!ma.knock,ma.angle==null?-0.5:ma.angle);
     }
@@ -5544,8 +5621,8 @@ function updateFighterVisual(f,foe,dt,time){
     var tipSpeed=f.lastTip?tipV.distanceTo(f.lastTip)/Math.max(dt,0.001):0;
     f.lastTip=tipV.clone();
     var wantAlpha=swinging?clamp(0.55+tipSpeed*0.06,0.55,1):0;
-    if(f.state==="ult")wantAlpha=f.t<0.45?0.4:(f.t<1.72?1:0.25);
-    if(f.sword.isSpear)wantAlpha*=0.45; /* 長槍 trail 帶面大，降亮度不糊人物 */
+    if(f.state==="ult")wantAlpha=f.t<0.45?0.32:(f.t<1.72?0.78:0.2); /* 大招劍氣帶不全亮遮輪廓 */
+    if(f.sword.isSpear)wantAlpha*=0.24; /* 長槍 trail 帶面大，大招時更要降亮度不糊人物輪廓 */
     f.trailAlpha=lerp(f.trailAlpha,wantAlpha,1-Math.exp(-(swinging?36:4.2)*dt));
     f.trail.push(tipV,baseV,f.trailAlpha);
     /* tassel inertia (built-in sword's tassel is skinned, nothing to swing) */
@@ -5557,11 +5634,11 @@ function updateFighterVisual(f,foe,dt,time){
     }
     if(f.glow){
       f.glow.position.copy(tipV).lerp(baseV,0.35);
-      var glowWant=(f.state==="ult"&&f.t<1.72)?0.45:f.trailAlpha*0.38;
+      var glowWant=(f.state==="ult"&&f.t<1.72)?(f.sword.isSpear?0.22:0.3):f.trailAlpha*0.38;
       f.glow.material.opacity=lerp(f.glow.material.opacity,glowWant,1-Math.exp(-18*dt));
       var gs=0.6+f.trailAlpha*0.7+
-        ((f.state==="ult"&&f.t<0.45)?0.25+f.t*1.1:0)+
-        ((f.state==="ult"&&f.t>=0.45&&f.t<1.62)?0.45:0);
+        ((f.state==="ult"&&f.t<0.45)?(f.sword.isSpear?0.12+f.t*0.5:0.18+f.t*0.7):0)+
+        ((f.state==="ult"&&f.t>=0.45&&f.t<1.62)?(f.sword.isSpear?0.18:0.28):0);
       f.glow.scale.set(gs,gs,1);
     }
   }
