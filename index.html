@@ -563,7 +563,7 @@
 <button id="touchToggle">觸控按鈕</button>
 <button id="btnMute" aria-label="聲音開關">♪ 聲音開</button>
 <div id="errBox"></div>
-<script src="assets/three.min.js?v=18"></script>
+<script src="assets/three.min.js?v=19"></script>
 <script>
 /* meshoptimizer reference decoder (MIT, inlined: EXT_meshopt_compression
    decoding with no extra asset file, so the room iframe embed keeps working) */
@@ -1097,11 +1097,11 @@ function render(){
   }else if(failedCount){
     text="有 "+failedCount+" 個素材載入失敗，可點下方重新載入（遊戲仍可嘗試直接載入）";
   }else if(cachedCount>=ASSETS.length){
-    text="素材 v10 已快取 ✓ 秒開";
+    text="素材 v19 已快取 ✓ 秒開";
   }else if(cacheOK){
-    text="素材 v10 已存入快取 ✓ 下次秒開";
+    text="素材 v19 已存入快取 ✓ 下次秒開";
   }else{
-    text="素材 v10 載入完成 ✓";
+    text="素材 v19 載入完成 ✓";
   }
   if(note)note.textContent=text;
   if(boot&&!finished)boot.textContent=text;
@@ -1258,7 +1258,7 @@ window.AssetCache.ready=preload();
 /* Start the game right away: its loaders await AssetCache per asset,
    so there is no need to block the menu on the full preload. */
 var s=document.createElement("script");
-s.src="assets/game.js?v=17"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
+s.src="assets/game.js?v=19"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
 s.onload=function(){var b=el("bootLoading");if(b)b.remove();};
 s.onerror=function(){
   var b=el("bootLoading");
