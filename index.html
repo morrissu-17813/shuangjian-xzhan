@@ -558,7 +558,7 @@
 <button id="touchToggle">觸控按鈕</button>
 <button id="btnMute" aria-label="聲音開關">♪ 聲音開</button>
 <div id="errBox"></div>
-<script src="assets/three.min.js?v=9"></script>
+<script src="assets/three.min.js?v=10"></script>
 <script>
 /* meshoptimizer reference decoder (MIT, inlined: EXT_meshopt_compression
    decoding with no extra asset file, so the room iframe embed keeps working) */
@@ -1051,7 +1051,7 @@ window.MeshoptDecoder = MeshoptDecoder;
    assets/game.js is shared verbatim between both hosts. */
 (function(){
 "use strict";
-var VERSION="shuangjian-assets-v9"; /* bump on ANY asset change；v9: 程式/素材版本一致性（game.js cache-busting+版號顯示），緋衣客 modelYaw=0 經左右面向渲染對照青衫客驗證正確 */
+var VERSION="shuangjian-assets-v10"; /* bump on ANY asset change；v10: 持劍人體工學調整（握柄落拳心、劍格貼虎口、劍身與前臂夾角 80°→約67°、移除烘焙劍雙影、劍穗改流蘇），程式/素材同版 cache-busting+版號顯示 */
 var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
 var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/cover.webp",284],
@@ -1090,11 +1090,11 @@ function render(){
   }else if(failedCount){
     text="有 "+failedCount+" 個素材載入失敗，可點下方重新載入（遊戲仍可嘗試直接載入）";
   }else if(cachedCount>=ASSETS.length){
-    text="素材 v9 已快取 ✓ 秒開";
+    text="素材 v10 已快取 ✓ 秒開";
   }else if(cacheOK){
-    text="素材 v9 已存入快取 ✓ 下次秒開";
+    text="素材 v10 已存入快取 ✓ 下次秒開";
   }else{
-    text="素材 v9 載入完成 ✓";
+    text="素材 v10 載入完成 ✓";
   }
   if(note)note.textContent=text;
   if(boot&&!finished)boot.textContent=text;
@@ -1103,7 +1103,7 @@ function render(){
   if(retry)retry.style.display=failedCount?"block":"none";
   if(finished&&!failedCount){
     setTimeout(function(){
-      /* v9: 版號提示保留顯示，讓玩家確認已套最新版 */
+      /* v10: 版號提示保留顯示，讓玩家確認已套最新版 */
       var w=el("cacheBarWrap");if(w)w.style.display="none";
     },3000);
   }
@@ -1251,7 +1251,7 @@ window.AssetCache.ready=preload();
 /* Start the game right away: its loaders await AssetCache per asset,
    so there is no need to block the menu on the full preload. */
 var s=document.createElement("script");
-s.src="assets/game.js?v=9"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
+s.src="assets/game.js?v=10"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
 s.onload=function(){var b=el("bootLoading");if(b)b.remove();};
 s.onerror=function(){
   var b=el("bootLoading");

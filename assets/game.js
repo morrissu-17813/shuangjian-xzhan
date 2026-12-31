@@ -104,15 +104,23 @@ var CHARACTERS=[
    stats:{speed:3,power:5,move:3,difficulty:2}, /* 攻速/傷害/移速/難度（滿分5） */
    mirrorTrail:0xffd76a,mirrorTassel:0xe8c476,mirrorHitFx:0xffe9a3,
    cfg:{name:"青衫客",charId:"qing",model:"assets/fighter_qingshanke.glb",modelYaw:0,modelScale:1.1,
-     modelY:-0.02,swordDir:[4,2.2,24],swordPos:[5.5,-4,4],
+     /* 持劍人體工學（2026-12-31 近拍量測）：swordPos=握柄中心落在拳心（手部局部 cm），
+        swordDir 朝前臂延伸方向傾斜，劍身與前臂夾角待機約 67°（舊 80° 近乎垂直、像反折手腕）；
+        bakedDir/bakedPos=模型烘焙劍軸線，載入時移除烘焙劍三角形避免雙劍錯位 */
+     modelY:-0.02,swordDir:[5,7,22],swordPos:[5.5,-4,4],
+     bakedDir:[4,2.2,24],bakedPos:[5.5,-4,4],
      speed:3.55,dodgeVx:6.2,jumpVy:6.4,hitFx:0x9ff5ea,
      trimCss:"#e8c476",tassel:0x37d6c8,trail:0x54f2e2,swordRot:[0,0,0]}},
   {id:"fei",name:"緋衣客",style:"靈巧連段流・緋月連斬",accent:"#ff5c73",
    portrait:"assets/portrait_fei.webp",moves:"fei",
    stats:{speed:5,power:3,move:5,difficulty:4},
    mirrorTrail:0xb78cff,mirrorTassel:0x9a6bff,mirrorHitFx:0xd3b3ff,
-   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:0,modelScale:1.08, /* modelYaw=0 實測正確：左右面向 idle/light1 渲染與青衫客同骨架完全一致（2026-12-31 yaw-compare）；舊版 Math.PI 配新模型會整個人反向 */
-     modelY:-0.02,swordDir:[14.1,1.09,19.39],swordPos:[-2.65,0.01,0.92],
+   /* modelYaw:0 經左右面向 idle/light1 渲染對照青衫客（同骨架）驗證正確，勿改 Math.PI（那會反向） */
+   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:0,modelScale:1.08,
+     /* 持劍人體工學（2026-12-31 近拍量測）：握柄中心沿軸移入拳心（舊位置劍柄半截露在拳外），
+        swordDir 朝前臂延伸傾斜，待機夾角約 68°（舊 81°）；baked* 為烘焙劍軸線（移除用） */
+     modelY:-0.02,swordDir:[13,6,18],swordPos:[0.88,0.28,5.77],
+     bakedDir:[14.1,1.09,19.39],bakedPos:[-2.65,0.01,0.92],
      speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
      trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}}
 ];
@@ -1110,6 +1118,10 @@ function gripTexture(colorCss){
   var t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,3);
   t.colorSpace=THREE.SRGBColorSpace;return t;
 }
+/* 持劍人體工學比例（原點=握柄中心，單位 m）：
+   單手劍握柄長 11.5cm（四指併攏寬度）、橢圓截面長軸對齊刃面讓手指自然包覆；
+   劍格小橢圓盤貼近虎口/食指側（距握柄中心 6.25cm，不再浮空）；
+   劍首小圓鈕剛好露在小指側掌根外；劍穗改細流蘇束，不再是實心尖錐像第二把劍。 */
 function buildSword(cfg){
   var group=new THREE.Group();
   var steel=new THREE.MeshPhysicalMaterial({color:0xf4f9ff,roughness:0.08,metalness:1.0,
@@ -1120,30 +1132,85 @@ function buildSword(cfg){
   shape.lineTo(0,0.99);shape.lineTo(-0.018,0.86);shape.closePath();
   var blade=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,
     {depth:0.007,bevelEnabled:true,bevelThickness:0.0035,bevelSize:0.0035,bevelSegments:2}),steel);
-  blade.position.set(0,0.135,-0.0035);blade.castShadow=true;group.add(blade);
+  blade.position.set(0,0.07,-0.0035);blade.castShadow=true;group.add(blade);
   var fuller=new THREE.Mesh(new THREE.BoxGeometry(0.008,0.76,0.015),
     new THREE.MeshStandardMaterial({color:0x8fa8bc,roughness:0.2,metalness:1,envMapIntensity:1.6}));
-  fuller.position.set(0,0.53,0);group.add(fuller);
+  fuller.position.set(0,0.465,0);group.add(fuller);
   var edgeGlow=new THREE.Mesh(new THREE.BoxGeometry(0.007,0.84,0.007),
     new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:0.35}));
-  edgeGlow.position.set(0.031,0.55,0);group.add(edgeGlow);
+  edgeGlow.position.set(0.031,0.485,0);group.add(edgeGlow);
   var edgeGlow2=edgeGlow.clone();edgeGlow2.position.x=-0.031;group.add(edgeGlow2);
-  var guard=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.022,20),gold);
-  guard.position.y=0.125;guard.castShadow=true;group.add(guard);
-  var guardRing=new THREE.Mesh(new THREE.TorusGeometry(0.07,0.013,8,24),gold);
-  guardRing.position.y=0.125;guardRing.rotation.x=Math.PI/2;group.add(guardRing);
-  var grip=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.022,0.17,12),
+  var guard=new THREE.Mesh(new THREE.CylinderGeometry(0.042,0.042,0.015,20),gold);
+  guard.position.y=0.0625;guard.scale.set(1.28,1,0.8);guard.castShadow=true;group.add(guard);
+  var guardRing=new THREE.Mesh(new THREE.TorusGeometry(0.042,0.007,8,24),gold);
+  guardRing.position.y=0.0625;guardRing.rotation.x=Math.PI/2;
+  guardRing.scale.set(1.28,0.8,1);group.add(guardRing);
+  var collar=new THREE.Mesh(new THREE.CylinderGeometry(0.024,0.026,0.02,14),gold);
+  collar.position.y=0.048;collar.scale.set(1.15,1,0.82);group.add(collar);
+  var grip=new THREE.Mesh(new THREE.CylinderGeometry(0.017,0.019,0.115,14),
     new THREE.MeshStandardMaterial({map:gripTexture(cfg.trimCss),roughness:0.85}));
-  grip.position.y=0.035;grip.castShadow=true;group.add(grip);
-  var pommel=new THREE.Mesh(new THREE.SphereGeometry(0.03,14,10),gold);
-  pommel.position.y=-0.065;group.add(pommel);
-  var tasselPivot=new THREE.Group();tasselPivot.position.y=-0.075;group.add(tasselPivot);
-  var tassel=new THREE.Mesh(new THREE.ConeGeometry(0.027,0.17,10),
-    new THREE.MeshStandardMaterial({color:cfg.tassel,roughness:0.9}));
-  tassel.position.y=-0.085;tassel.rotation.x=Math.PI;tasselPivot.add(tassel);
-  var tip=new THREE.Object3D();tip.position.y=1.13;group.add(tip);
-  var bladeBase=new THREE.Object3D();bladeBase.position.y=0.15;group.add(bladeBase);
+  grip.scale.set(1.15,1,0.82);grip.castShadow=true;group.add(grip);
+  var pommel=new THREE.Mesh(new THREE.SphereGeometry(0.021,14,10),gold);
+  pommel.position.y=-0.072;pommel.scale.set(1.1,0.8,0.9);group.add(pommel);
+  var tasselPivot=new THREE.Group();tasselPivot.position.y=-0.082;group.add(tasselPivot);
+  var tasselMat=new THREE.MeshStandardMaterial({color:cfg.tassel,roughness:0.9});
+  var bead=new THREE.Mesh(new THREE.SphereGeometry(0.011,10,8),gold);
+  bead.position.y=-0.008;tasselPivot.add(bead);
+  for(var ti=0;ti<7;ti++){
+    var strand=new THREE.Mesh(new THREE.CylinderGeometry(0.0028,0.0042,0.13,5),tasselMat);
+    var ang=ti/7*Math.PI*2,rad=ti===0?0:0.009;
+    strand.position.set(Math.cos(ang)*rad,-0.078,Math.sin(ang)*rad);
+    strand.rotation.set(Math.sin(ang)*0.16,0,-Math.cos(ang)*0.16);
+    tasselPivot.add(strand);
+  }
+  var tip=new THREE.Object3D();tip.position.y=1.07;group.add(tip);
+  var bladeBase=new THREE.Object3D();bladeBase.position.y=0.10;group.add(bladeBase);
   return {group:group,tip:tip,bladeBase:bladeBase,tassel:tasselPivot};
+}
+/* 移除模型烘焙劍：AI 模型自帶一把劍（頂點權重在 RightHand、沿 bakedDir 軸伸出拳外），
+   與亮劍軸線不同會出現雙劍錯位。載入時把烘焙劍三角形從 index 移除（拳頭/袖口不動），
+   只留一把符合人體工學握持的亮劍。失敗不擋模型載入。 */
+function removeBakedSword(model,cfg,hand){
+  if(!cfg.bakedDir||!cfg.bakedPos||!hand)return;
+  try{
+    var bd=new THREE.Vector3(cfg.bakedDir[0],cfg.bakedDir[1],cfg.bakedDir[2]).normalize();
+    var bp=new THREE.Vector3(cfg.bakedPos[0],cfg.bakedPos[1],cfg.bakedPos[2]);
+    model.updateMatrixWorld(true);
+    var invHand=new THREE.Matrix4().copy(hand.matrixWorld).invert();
+    model.traverse(function(mesh){
+      if(!mesh.isSkinnedMesh||!mesh.geometry||!mesh.geometry.index)return;
+      var geo=mesh.geometry,pos=geo.attributes.position;
+      var si=geo.attributes.skinIndex,sw=geo.attributes.skinWeight;
+      if(!pos||!si||!sw)return;
+      var skel=mesh.skeleton;skel.update();
+      var handIdx=-1;
+      for(var bi=0;bi<skel.bones.length;bi++)
+        if(/^mixamorig:?RightHand$/.test(skel.bones[bi].name))handIdx=bi;
+      if(handIdx<0)return;
+      var flag=new Uint8Array(pos.count);
+      var v=new THREE.Vector3(),tmp=new THREE.Vector3(),m=new THREE.Matrix4(),rel=new THREE.Vector3();
+      for(var i=0;i<pos.count;i++){
+        var best=0,bw=-1;
+        for(var k=0;k<4;k++){var w=sw.getComponent(i,k);if(w>bw){bw=w;best=si.getComponent(i,k);}}
+        if(best!==handIdx)continue;
+        v.fromBufferAttribute(pos,i).applyMatrix4(mesh.bindMatrix);tmp.set(0,0,0);
+        for(var k2=0;k2<4;k2++){var w2=sw.getComponent(i,k2);if(!w2)continue;
+          m.fromArray(skel.boneMatrices,si.getComponent(i,k2)*16);
+          tmp.addScaledVector(v.clone().applyMatrix4(m),w2);}
+        tmp.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld).applyMatrix4(invHand);
+        rel.copy(tmp).sub(bp);
+        var along=rel.dot(bd);
+        var perp=rel.addScaledVector(bd,-along).length();
+        if(along>9&&perp<16)flag[i]=1;
+      }
+      var idx=geo.index.array,kept=[];
+      for(var t=0;t<idx.length;t+=3){
+        if(flag[idx[t]]+flag[idx[t+1]]+flag[idx[t+2]]<2)
+          kept.push(idx[t],idx[t+1],idx[t+2]);
+      }
+      if(kept.length<idx.length)geo.setIndex(kept);
+    });
+  }catch(e){if(window.console)console.warn("baked sword removal skipped",e);}
 }
 function playClip(f,name,opts){
   if(!f.mixer||!f.actions[name])return;
@@ -1304,12 +1371,12 @@ function loadFighterModel(f){
     var hand=null;
     model.traverse(function(o){if(o.name&&/RightHand$/.test(o.name))hand=o;});
     if(hand){
-      /* Always attach the bright built sword: 青衫客's baked-in blade is a
-         short thin grey sliver that vanishes against the dark arena, so a
-         full-size metal sword (bright blade + gold guard + grip + tassel)
-         is mounted on RightHand, aligned with the baked-in blade's measured
-         direction (cfg.swordDir, hand-local centimetre space) so it covers
-         the sliver and the trail anchors follow the new blade. */
+      /* Ergonomic grip (2026-12-31): remove the model's baked-in sword first
+         (its axis differs from the built sword, causing a double-blade), then
+         mount the built sword with its grip centre in the fist (cfg.swordPos,
+         hand-local cm) and its axis tilted toward the forearm extension
+         (cfg.swordDir) so the wrist is not bent back ~80 degrees. */
+      removeBakedSword(model,cfg,hand);
       var sword=buildSword(cfg);
       sword.group.scale.setScalar(100); /* hand bone space is centimetres */
       if(cfg.swordDir){
