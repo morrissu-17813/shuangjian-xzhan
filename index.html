@@ -361,18 +361,18 @@
   /* ===== 選角畫面（角色池清單驅動，新增角色自動多一張卡） ===== */
   #charSelect{z-index:11;background:linear-gradient(180deg,rgba(8,5,14,.55),rgba(8,5,14,.9));
     padding:14px 14px calc(14px + var(--bottom-pad))}
-  #charSelect .panel{max-width:760px;background:rgba(10,8,15,.92)}
+  #charSelect .panel{max-width:980px;background:rgba(10,8,15,.92)}
   #charSelect h2{text-align:center;font-weight:900;font-size:clamp(26px,6vw,40px);
     letter-spacing:.34em;text-indent:.34em;color:#ffe9b0;text-shadow:0 0 26px rgba(232,196,118,.55)}
   #charSelectSub{text-align:center;font-size:13px;letter-spacing:.28em;color:var(--gold);margin:5px 0 14px}
   #charGrid{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
-  .charCard{flex:1 1 220px;max-width:330px;min-width:min(240px,100%);cursor:pointer;text-align:left;
+  .charCard{flex:1 1 0;max-width:300px;min-width:0;cursor:pointer;text-align:left;
     font-family:inherit;color:var(--ink);padding:0;overflow:hidden;position:relative;
     border:1.5px solid rgba(232,196,118,.45);background:rgba(0,0,0,.45);
     box-shadow:inset 0 0 0 1px rgba(0,0,0,.65),0 12px 30px rgba(0,0,0,.55);
     transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,filter .16s ease;
     filter:saturate(.82) brightness(.86)}
-  .charCard .portrait{display:block;width:100%;aspect-ratio:1/1;object-fit:cover;object-position:center 20%;
+  .charCard .portrait{display:block;width:100%;aspect-ratio:1/0.94;object-fit:cover;object-position:center 20%;
     background:linear-gradient(160deg,#2c4a4a,#17121c)}
   .charCard .cardBody{padding:11px 14px 13px}
   .charCard .cname{font-size:24px;font-weight:900;letter-spacing:.3em;color:#ffe9b0}
@@ -401,11 +401,15 @@
   #charSelectBtns .modeBtn{flex:1 1 180px}
   #btnCharConfirm{flex:2 1 240px}
   @media (max-width:640px){
-    .charCard{flex-basis:calc(50% - 7px);min-width:0}
-    .charCard .cname{font-size:19px}
-    .charCard .cardBody{padding:9px 10px 11px}
-    .statRow{font-size:10.5px;gap:5px}
+    /* 三角色同排不捲動：卡片緊湊化，能力值保留 */
+    .charCard{flex-basis:calc(33.333% - 7px);min-width:0}
+    .charCard .cname{font-size:15px;letter-spacing:.14em}
+    .charCard .cstyle{font-size:10px;letter-spacing:.06em;line-height:1.5}
+    .charCard .cardBody{padding:8px 8px 10px}
+    .statRow{font-size:9.5px;gap:4px;letter-spacing:.04em}
+    .statRow .sl{flex-basis:2.4em}
     #charGrid{gap:10px}
+    .charCard .pickTag{font-size:10px;padding:3px 6px 3px 8px;top:6px;right:6px}
   }
   @media (prefers-reduced-motion:reduce){ .bar{transition:none} .charCard{transition:none} }
 </style>
@@ -416,7 +420,7 @@
 <div class="bar" id="barTop"></div><div class="bar" id="barBot"></div>
 <div id="hud">
   <div class="side left"><div class="hudRow">
-    <div class="hudAvatar" id="avatarWrap1"><img id="avatar1" alt="左方劍客頭像"><span class="mirrorTag">鏡</span></div>
+    <div class="hudAvatar" id="avatarWrap1"><img id="avatar1" alt="左方俠客頭像"><span class="mirrorTag">鏡</span></div>
     <div class="hudMain">
     <div class="pname"><span id="name1">青衫客</span><span class="who" id="who1">P1</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost1"></div><div class="hpfill" id="hp1"></div></div>
@@ -426,7 +430,7 @@
   </div></div>
   <div id="timer">60<small>回合</small></div>
   <div class="side right"><div class="hudRow">
-    <div class="hudAvatar" id="avatarWrap2"><img id="avatar2" alt="右方劍客頭像"><span class="mirrorTag">鏡</span></div>
+    <div class="hudAvatar" id="avatarWrap2"><img id="avatar2" alt="右方俠客頭像"><span class="mirrorTag">鏡</span></div>
     <div class="hudMain">
     <div class="pname"><span class="who" id="who2">AI</span><span id="name2">緋衣客</span></div>
     <div class="hpwrap"><div class="hpghost" id="ghost2"></div><div class="hpfill" id="hp2"></div></div>
@@ -453,9 +457,9 @@
       <label for="nickInput">你的暱稱</label>
       <input id="nickInput" maxlength="10" placeholder="輸入暱稱（不填用預設名）" autocomplete="off" spellcheck="false">
     </div>
-    <div class="nickHint">暱稱會顯示在血條上方。選「單人對 AI」或「連線對戰」後先選你的劍客（同角色鏡像對戰也可以），雙方暱稱與角色都會同步顯示。暱稱會記在這台裝置。</div>
+    <div class="nickHint">暱稱會顯示在血條上方。選「單人對 AI」或「連線對戰」後先選你的俠客（同角色鏡像對戰也可以），雙方暱稱與角色都會同步顯示。暱稱會記在這台裝置。</div>
     <div class="modes">
-      <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>先選劍客，AI 隨機應戰<br>手機觸控亦可遊玩</span></button>
+      <button class="modeBtn" id="btnAI" disabled><b>單人對 AI</b><span>先選俠客，AI 隨機應戰<br>手機觸控亦可遊玩</span></button>
       <button class="modeBtn" id="btnNet" disabled><b>連線對戰</b><span>開房間取得房號，朋友輸入房號加入<br>手機亦可</span></button>
       <button class="modeBtn" id="btnBoard"><b>生死榜</b><span>各角色勝敗與死亡排行<br>暱稱／勝率／死亡次數</span></button>
     </div>
@@ -489,24 +493,25 @@
       </div>
       <div>
         <h3 class="c2">連線對戰・手機</h3>
-        <div>連線時雙方都用左邊同一套按鍵操作自己的劍客</div>
+        <div>連線時雙方都用左邊同一套按鍵操作自己的俠客</div>
         <div>方向鍵 <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 也可移動／跳躍／格擋</div>
         <div>手機：左下搖桿移動，右下按鈕出招</div>
       </div>
     </div>
     <div class="tips">
-      <b>劍法要訣</b>：兩人劍路截然不同——<b>青衫客</b>沉穩重劍（蝴蝶穿花→回風拂柳→力劈華山、旋風斬擊倒、大招<b>流星趕月</b>五段突襲，青色劍氣）；
-      <b>緋衣客</b>靈巧連段（緋燕掠影→紅綾雙刺雙段突刺→落英繽紛、緋月旋身三段旋斬、空中輕擊緋燕墜下劈、大招<b>緋月連斬</b>七段紅色劍光，攻速與移速更快、單段傷害較低）。
+      <b>武學要訣</b>：三人路數截然不同——<b>青衫客</b>沉穩重劍（蝴蝶穿花→回風拂柳→力劈華山、旋風斬擊倒、大招<b>流星趕月</b>五段突襲，青色劍氣）；
+      <b>緋衣客</b>靈巧連段（緋燕掠影→紅綾雙刺雙段突刺→落英繽紛、緋月旋身三段旋斬、空中輕擊緋燕墜下劈、大招<b>緋月連斬</b>七段紅色劍光，攻速與移速更快、單段傷害較低）；
+      <b>破雲槍客</b>中距離突進（普攻<b>雲槍連刺</b>三連刺槍尖帶紫電、重擊<b>驚雷一閃</b>瞬步貫穿附雷電麻痺、空中<b>落雷槍</b>插地雷圈、彈反成功自動<b>雷紋回馬槍</b>、大招<b>九霄雷動</b>九道紫雷槍影，槍長及遠但出招收勢較慢）。
       出招瞬間按格擋可<b>彈反</b>令對手失衡；閃避翻滾<b>全程無敵</b>——<b>往前翻</b>貼地前滾翻可<b>穿過對手到背後</b>（落地自動轉向，繞背偷襲），攻擊落空會跳「閃避！」；<b>往後翻</b>是後空翻拉開距離。翻滾落地有短暫硬直，別貪翻。命中與格擋累積<b>氣</b>，氣滿放大招。
-      連線對戰時雙方都用同一套按鍵操作自己的劍客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
+      連線對戰時雙方都用同一套按鍵操作自己的俠客。手機操作：左下虛擬搖桿移動（上推跳躍、下推格擋），右下大圓鈕普攻，周圍弧形技能鈕為重擊／格擋／閃避／跳躍／大招，大招鈕外圈顯示氣量。
     </div>
     <div class="rotateHint">橫向持機・戰場更寬</div>
-    <div class="menuCredit">素材來源：場景 Poly Haven CC0 PBR＋HDRI・青衫客・緋衣客模型 Hunyuan3D-2.1 生成・劍術動畫 Quaternius Universal Animation Library CC0・連線 WebRTC P2P・three.js 渲染</div>
+    <div class="menuCredit">素材來源：場景 Poly Haven CC0 PBR＋HDRI・青衫客・緋衣客模型 Hunyuan3D-2.1 生成・破雲槍客模型 Meshy 生成綁骨（程序上色）・劍術動畫 Quaternius Universal Animation Library CC0・連線 WebRTC P2P・three.js 渲染</div>
   </div>
 </div>
-<div class="overlay hidden" id="charSelect" role="dialog" aria-label="選擇劍客">
+<div class="overlay hidden" id="charSelect" role="dialog" aria-label="選擇俠客">
   <div class="panel">
-    <h2>選擇劍客</h2>
+    <h2>選擇俠客</h2>
     <div id="charSelectSub">單人對 AI</div>
     <div id="charGrid"></div>
     <div id="stageRow">
@@ -515,7 +520,7 @@
     </div>
     <div id="charSelectBtns">
       <button class="modeBtn" id="btnCharBack"><b>返回</b><span>回主選單</span></button>
-      <button class="modeBtn" id="btnCharConfirm"><b>出劍</b><span id="charConfirmSub">以青衫客出戰</span></button>
+      <button class="modeBtn" id="btnCharConfirm"><b>出戰</b><span id="charConfirmSub">以青衫客出戰</span></button>
     </div>
   </div>
 </div>
@@ -558,7 +563,7 @@
 <button id="touchToggle">觸控按鈕</button>
 <button id="btnMute" aria-label="聲音開關">♪ 聲音開</button>
 <div id="errBox"></div>
-<script src="assets/three.min.js?v=10"></script>
+<script src="assets/three.min.js?v=17"></script>
 <script>
 /* meshoptimizer reference decoder (MIT, inlined: EXT_meshopt_compression
    decoding with no extra asset file, so the room iframe embed keeps working) */
@@ -1051,12 +1056,13 @@ window.MeshoptDecoder = MeshoptDecoder;
    assets/game.js is shared verbatim between both hosts. */
 (function(){
 "use strict";
-var VERSION="shuangjian-assets-v10"; /* bump on ANY asset change；v10: 持劍人體工學調整（握柄落拳心、劍格貼虎口、劍身與前臂夾角 80°→約67°、移除烘焙劍雙影、劍穗改流蘇），程式/素材同版 cache-busting+版號顯示 */
-var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
+var VERSION="shuangjian-assets-v18"; /* bump on ANY asset change；v18: 第三角色破雲槍客（Meshy 綁骨模型程序上色＋戰鬥動畫重定向、紫雲神槍、雷電特效、頭像），程式/素材同版 cache-busting+版號顯示 */
+var MANIFEST = {"assets/cover.webp": {"mime": "image/webp", "parts": ["assets/b64/cover.webp.part0.txt"]}, "assets/sky_dusk_1k.hdr": {"mime": "application/octet-stream", "parts": ["assets/b64/sky_dusk_1k.hdr.part0.txt", "assets/b64/sky_dusk_1k.hdr.part1.txt", "assets/b64/sky_dusk_1k.hdr.part2.txt"]}, "assets/fighter_qingshanke.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_qingshanke.glb.part0.txt", "assets/b64/fighter_qingshanke.glb.part1.txt"]}, "assets/fighter_fei.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_fei.glb.part0.txt", "assets/b64/fighter_fei.glb.part1.txt"]}, "assets/fighter_poyun.glb": {"mime": "model/gltf-binary", "parts": ["assets/b64/fighter_poyun.glb.part0.txt", "assets/b64/fighter_poyun.glb.part1.txt"]}, "assets/cobblestone_floor_04_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_diff.jpg.part0.txt"]}, "assets/cobblestone_floor_04_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_nor_gl.jpg.part0.txt"]}, "assets/cobblestone_floor_04_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/cobblestone_floor_04_rough.jpg.part0.txt"]}, "assets/stone_brick_wall_001_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_diff.jpg.part0.txt"]}, "assets/stone_brick_wall_001_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_nor_gl.jpg.part0.txt"]}, "assets/stone_brick_wall_001_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/stone_brick_wall_001_rough.jpg.part0.txt"]}, "assets/wood_planks_grey_diff.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_diff.jpg.part0.txt"]}, "assets/wood_planks_grey_nor_gl.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_nor_gl.jpg.part0.txt"]}, "assets/wood_planks_grey_rough.jpg": {"mime": "image/jpeg", "parts": ["assets/b64/wood_planks_grey_rough.jpg.part0.txt"]}, "assets/portrait_qing.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_qing.webp.part0.txt"]}, "assets/portrait_fei.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_fei.webp.part0.txt"]}, "assets/portrait_poyun.webp": {"mime": "image/webp", "parts": ["assets/b64/portrait_poyun.webp.part0.txt"]}, "assets/bgm_menu.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_menu.mp3.part0.txt", "assets/b64/bgm_menu.mp3.part1.txt"]}, "assets/bgm_battle.mp3": {"mime": "audio/mpeg", "parts": ["assets/b64/bgm_battle.mp3.part0.txt"]}};
 var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/cover.webp",284],
   ["assets/fighter_qingshanke.glb",712],
   ["assets/fighter_fei.glb",826],
+  ["assets/fighter_poyun.glb",697],
   ["assets/sky_dusk_1k.hdr",1200],
   ["assets/cobblestone_floor_04_diff.jpg",168],
   ["assets/cobblestone_floor_04_nor_gl.jpg",220],
@@ -1069,6 +1075,7 @@ var ASSETS=[ /* [path, approx KB for progress weighting] */
   ["assets/wood_planks_grey_rough.jpg",20],
   ["assets/portrait_qing.webp",40],
   ["assets/portrait_fei.webp",42],
+  ["assets/portrait_poyun.webp",30],
   ["assets/bgm_menu.mp3",836],
   ["assets/bgm_battle.mp3",395],
   ["assets/peerjs.min.js",88]];
@@ -1251,7 +1258,7 @@ window.AssetCache.ready=preload();
 /* Start the game right away: its loaders await AssetCache per asset,
    so there is no need to block the menu on the full preload. */
 var s=document.createElement("script");
-s.src="assets/game.js?v=10"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
+s.src="assets/game.js?v=17"; /* cache-busting: 程式與素材同版，避免舊 game.js 配新模型方向錯邊 */
 s.onload=function(){var b=el("bootLoading");if(b)b.remove();};
 s.onerror=function(){
   var b=el("bootLoading");

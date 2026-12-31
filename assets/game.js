@@ -122,7 +122,21 @@ var CHARACTERS=[
      modelY:-0.02,swordDir:[13,6,18],swordPos:[0.88,0.28,5.77],
      bakedDir:[14.1,1.09,19.39],bakedPos:[-2.65,0.01,0.92],
      speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
-     trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}}
+     trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}},
+  {id:"poyun",name:"破雲槍客",style:"雷槍突進流・驚雷一閃",accent:"#a78bfa",
+   portrait:"assets/portrait_poyun.webp",moves:"poyun",
+   stats:{speed:4,power:4,move:4,difficulty:3}, /* 中距離突進+雷電爆發，介於青衫/緋衣之間 */
+   mirrorTrail:0x7dd3fc,mirrorTassel:0x38bdf8,mirrorHitFx:0xbae6fd,
+   /* Meshy 免費版綁骨模型（公尺骨架、無烘焙武器）：戰鬥動畫由青衫客 clip
+      世界空間重定向烘焙進 GLB，程序頂點上色（白髮/白袍紫雲紋/膚色）。
+      weapon:"spear" 走紫雲神槍雙手持槍（右手後手發力、左手前手導向 IK），
+      swordDir/swordPos 為右手局部公尺座標（idle 量測：槍身朝前方微上傾，
+      握柄中心落掌心）；weaponScale:1 因骨架已是公尺（劍客是 cm 骨架用 100）。 */
+   cfg:{name:"破雲槍客",charId:"poyun",model:"assets/fighter_poyun.glb",modelYaw:0,modelScale:0.96,
+     modelY:-0.02,weapon:"spear",weaponScale:1,envIntensity:0.45,
+     swordDir:[0.727,-0.114,0.677],swordPos:[0,0.015,0],
+     speed:3.75,dodgeVx:6.6,jumpVy:6.7,hitFx:0xc4b5fd,
+     trimCss:"#c4b5fd",tassel:0x8b5cf6,trail:0xa78bfa,swordRot:[0,0,0]}}
 ];
 function charById(id){
   for(var i=0;i<CHARACTERS.length;i++)if(CHARACTERS[i].id===id)return CHARACTERS[i];
@@ -1101,6 +1115,11 @@ applyStage(STAGES[0].id);
    same as Michelle) so the existing clips drive it directly.
    緋衣客 = AI-generated model (Hunyuan3D-2.1, 2026-12-31) in crimson
    robe with long ponytail, rigged the same programmatic way.
+   破雲槍客 = Meshy free-tier rigged model (metre skeleton, grey untextured):
+   combat clips retargeted offline in world space from 青衫客's set and baked
+   in, procedural vertex colours (white hair/robe, purple cloud trim, skin),
+   紫雲神槍 built separately and held two-handed (right rear hand drives,
+   left front hand guides via IK in updateFighterVisual).
    Animations: Quaternius Universal Animation Library 1+2 (CC0 1.0)
    sword/idle/walk/hit/roll/death clips, retargeted offline onto the
    Mixamo rig and baked into the GLB files.
@@ -1166,6 +1185,87 @@ function buildSword(cfg){
   var tip=new THREE.Object3D();tip.position.y=1.07;group.add(tip);
   var bladeBase=new THREE.Object3D();bladeBase.position.y=0.10;group.add(bladeBase);
   return {group:group,tip:tip,bladeBase:bladeBase,tassel:tasselPivot};
+}
+
+/* 紫雲神槍（破雲槍客專屬武器，分開建模掛右手）：原點=後手握柄中心，
+   +Y 沿槍身朝槍尖。總長約 2.35m：槍尾 -0.82（配重尾錐）、後手 0、
+   前手導向握點 +0.45（左手 IK 目標）、紫色槍纓 +0.98、槍尖 +1.53。
+   槍身深紫近黑、雷紋以發光紫環＋螺旋細管呈現，槍頭銀白葉形刃
+   中央紫寶石，槍纓細流蘇束（與劍穗同一套慣性擺動）。 */
+function buildSpear(cfg){
+  var group=new THREE.Group();
+  var shaftMat=new THREE.MeshStandardMaterial({color:0x2a2138,roughness:0.42,metalness:0.55,
+    envMapIntensity:1.1,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.05});
+  var silver=new THREE.MeshPhysicalMaterial({color:0xf2f5ff,roughness:0.1,metalness:1.0,
+    envMapIntensity:1.6,emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.10});
+  var gold=new THREE.MeshStandardMaterial({color:0xb9c0d4,roughness:0.28,metalness:0.95,envMapIntensity:1.6});
+  var runeMat=new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:0.85});
+  var shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.016,0.019,1.86,12),shaftMat);
+  shaft.position.y=0.11;shaft.castShadow=true;group.add(shaft);
+  /* 雷紋：沿槍身的發光螺旋（TubeGeometry 沿 helix 曲線） */
+  var helixPts=[];
+  for(var hi=0;hi<=90;hi++){
+    var hu=hi/90,ha=hu*Math.PI*10;
+    helixPts.push(new THREE.Vector3(Math.cos(ha)*0.0195,-0.72+hu*1.62,Math.sin(ha)*0.0195));
+  }
+  var helix=new THREE.Mesh(new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3(helixPts),120,0.0035,5),runeMat);
+  group.add(helix);
+  /* 握柄纏繩段（後手/前手） */
+  [-0.02,0.45].forEach(function(gy){
+    var grip=new THREE.Mesh(new THREE.CylinderGeometry(0.021,0.021,0.13,12),
+      new THREE.MeshStandardMaterial({map:gripTexture(cfg.trimCss),roughness:0.85}));
+    grip.position.y=gy;group.add(grip);
+    [-0.075,0.075].forEach(function(off){
+      var ring=new THREE.Mesh(new THREE.TorusGeometry(0.021,0.004,6,18),gold);
+      ring.position.y=gy+off;ring.rotation.x=Math.PI/2;group.add(ring);
+    });
+  });
+  /* 槍尾配重錐 */
+  var butt=new THREE.Mesh(new THREE.ConeGeometry(0.03,0.14,12),gold);
+  butt.position.y=-0.87;butt.rotation.x=Math.PI;butt.castShadow=true;group.add(butt);
+  var buttRing=new THREE.Mesh(new THREE.TorusGeometry(0.024,0.006,6,18),gold);
+  buttRing.position.y=-0.79;buttRing.rotation.x=Math.PI/2;group.add(buttRing);
+  /* 槍頭座 + 護翼 */
+  var collar=new THREE.Mesh(new THREE.CylinderGeometry(0.034,0.026,0.09,14),gold);
+  collar.position.y=0.985;collar.castShadow=true;group.add(collar);
+  [-1,1].forEach(function(side){
+    var wing=new THREE.Mesh(new THREE.TorusGeometry(0.055,0.009,6,16,Math.PI*0.9),gold);
+    wing.position.set(side*0.045,0.96,0);
+    wing.rotation.set(0,0,side>0?-0.5:Math.PI+0.5);
+    group.add(wing);
+  });
+  /* 葉形槍刃 */
+  var shape=new THREE.Shape();
+  shape.moveTo(-0.045,0);shape.quadraticCurveTo(-0.062,0.22,-0.02,0.42);
+  shape.lineTo(0,0.55);shape.lineTo(0.02,0.42);
+  shape.quadraticCurveTo(0.062,0.22,0.045,0);shape.closePath();
+  var blade=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,
+    {depth:0.008,bevelEnabled:true,bevelThickness:0.004,bevelSize:0.004,bevelSegments:2}),silver);
+  blade.position.set(0,1.0,-0.004);blade.castShadow=true;group.add(blade);
+  var fuller=new THREE.Mesh(new THREE.BoxGeometry(0.009,0.4,0.017),
+    new THREE.MeshBasicMaterial({color:cfg.trail,transparent:true,opacity:0.75}));
+  fuller.position.set(0,1.22,0);group.add(fuller);
+  var gem=new THREE.Mesh(new THREE.OctahedronGeometry(0.026),
+    new THREE.MeshPhysicalMaterial({color:0x9b5de5,roughness:0.15,metalness:0.1,
+      emissive:new THREE.Color(cfg.trail),emissiveIntensity:0.9,envMapIntensity:1.4}));
+  gem.position.set(0,1.06,0);gem.scale.set(0.8,1.5,0.55);group.add(gem);
+  /* 紫色槍纓流蘇（掛槍頭座下，慣性擺動同劍穗） */
+  var tasselPivot=new THREE.Group();tasselPivot.position.y=0.95;group.add(tasselPivot);
+  var tasselMat=new THREE.MeshStandardMaterial({color:cfg.tassel,roughness:0.9});
+  var bead=new THREE.Mesh(new THREE.SphereGeometry(0.018,10,8),gold);
+  bead.position.y=-0.02;tasselPivot.add(bead);
+  for(var ti=0;ti<13;ti++){
+    var strand=new THREE.Mesh(new THREE.CylinderGeometry(0.0035,0.006,0.30,5),tasselMat);
+    var ang=ti/13*Math.PI*2,rad=ti===0?0:0.02;
+    strand.position.set(Math.cos(ang)*rad,-0.19,Math.sin(ang)*rad);
+    strand.rotation.set(Math.sin(ang)*0.22,0,-Math.cos(ang)*0.22);
+    tasselPivot.add(strand);
+  }
+  var tip=new THREE.Object3D();tip.position.y=1.56;group.add(tip);
+  var bladeBase=new THREE.Object3D();bladeBase.position.y=0.45;group.add(bladeBase);
+  var frontGrip=new THREE.Object3D();frontGrip.position.y=0.45;group.add(frontGrip);
+  return {group:group,tip:tip,bladeBase:bladeBase,tassel:tasselPivot,frontGrip:frontGrip,isSpear:true};
 }
 /* 移除模型烘焙劍：AI 模型自帶一把劍（頂點權重在 RightHand、沿 bakedDir 軸伸出拳外），
    與亮劍軸線不同會出現雙劍錯位。載入時把烘焙劍三角形從 index 移除（拳頭/袖口不動），
@@ -1302,7 +1402,7 @@ function disposeFighterModel(f){
     f.modelRoot.remove(f.modelScene);
     f.modelScene=null;
   }
-  f.sword=null;f.mats=[];f.actions={};f.clipDur={};
+  f.sword=null;f.bones=null;f.mats=[];f.actions={};f.clipDur={};
   f.currentAction=null;f.currentClip="";f.clipKey="";f.loadedCharId=null;
 }
 function loadFighterModel(f){
@@ -1346,7 +1446,7 @@ function loadFighterModel(f){
         var mats=Array.isArray(o.material)?o.material:[o.material];
         mats.forEach(function(m){
           if(m&&f.mats.indexOf(m)<0){
-            if("envMapIntensity" in m)m.envMapIntensity=0.82;
+            if("envMapIntensity" in m)m.envMapIntensity=cfg.envIntensity||0.82;
             if(m.map)m.map.anisotropy=Math.min(gfxTier().aniso,
               renderer.capabilities.getMaxAnisotropy());
             if(typeof m.roughness==="number"&&m.roughness>0.85)m.roughness=0.78;
@@ -1368,6 +1468,8 @@ function loadFighterModel(f){
     f.modelRoot.add(model);
     f.modelScene=model;
     f.loadedCharId=charId;
+    f.bones={};
+    model.traverse(function(o){if(o.isBone)f.bones[o.name]=o;});
     var hand=null;
     model.traverse(function(o){if(o.name&&/RightHand$/.test(o.name))hand=o;});
     if(hand){
@@ -1377,8 +1479,9 @@ function loadFighterModel(f){
          hand-local cm) and its axis tilted toward the forearm extension
          (cfg.swordDir) so the wrist is not bent back ~80 degrees. */
       removeBakedSword(model,cfg,hand);
-      var sword=buildSword(cfg);
-      sword.group.scale.setScalar(100); /* hand bone space is centimetres */
+      var sword=cfg.weapon==="spear"?buildSpear(cfg):buildSword(cfg);
+      /* 劍客骨架是 cm（scale 100）、槍客骨架是公尺（weaponScale:1） */
+      sword.group.scale.setScalar(cfg.weaponScale||100);
       if(cfg.swordDir){
         var dir=new THREE.Vector3(cfg.swordDir[0],cfg.swordDir[1],cfg.swordDir[2]).normalize();
         sword.group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir);
@@ -1388,6 +1491,10 @@ function loadFighterModel(f){
         sword.group.rotation.set(cfg.swordRot[0],cfg.swordRot[1],cfg.swordRot[2]);
       }
       hand.add(sword.group);
+      sword.basePos=sword.group.position.clone();
+      sword.axisLocal=cfg.swordDir?
+        new THREE.Vector3(cfg.swordDir[0],cfg.swordDir[1],cfg.swordDir[2]).normalize():
+        new THREE.Vector3(0,1,0);
       f.sword=sword;
     }
     /* dodge afterimage ghosts: clones of the skinned mesh(es) sharing the
@@ -1600,6 +1707,194 @@ function updateSlashes(dt){
     s.mesh.material.opacity=0.45*(1-u)*(1-u);
     var g=1+2.6*dt;s.mesh.scale.x*=g;s.mesh.scale.y*=g;
     s.mesh.rotation.z+=dt*3.2*(s.mesh.scale.x<0?-1:1);
+  }
+}
+
+/* ================= 雷電特效（破雲槍客） =================
+   做法參考 MengTo/Skills 雷電 VFX 範例的構成：鋸齒電弧主幹＋分支、
+   白熱核心＋紫色外暈雙層、每幀重生抖動（crackle flicker）、命中雷爆。
+   以相機朝向的 ribbon 三角帶實作（LineBasicMaterial 線寬在多數裝置
+   固定 1px 看不見），亮度克制（外暈 .5/核心 .85）不糊人物。 */
+var BOLT_PTS=14,boltPool=[];
+for(var bli=0;bli<26;bli++){
+  var bgeo=new THREE.BufferGeometry();
+  var bpos=new Float32Array(BOLT_PTS*2*3),bidx=[];
+  for(var bj=0;bj<BOLT_PTS-1;bj++){var ba=bj*2;bidx.push(ba,ba+1,ba+2,ba+1,ba+3,ba+2);}
+  bgeo.setAttribute("position",new THREE.BufferAttribute(bpos,3));
+  bgeo.setIndex(bidx);
+  var bOuter=new THREE.Mesh(bgeo,new THREE.MeshBasicMaterial({color:0xa78bfa,transparent:true,
+    opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
+  var bCoreGeo=new THREE.BufferGeometry();
+  bCoreGeo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(BOLT_PTS*2*3),3));
+  bCoreGeo.setIndex(bidx);
+  var bCore=new THREE.Mesh(bCoreGeo,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,
+    opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
+  bOuter.visible=bCore.visible=false;bOuter.frustumCulled=bCore.frustumCulled=false;
+  bOuter.renderOrder=7;bCore.renderOrder=8;scene.add(bOuter);scene.add(bCore);
+  boltPool.push({outer:bOuter,core:bCore,t:0,dur:0.16,x1:0,y1:0,x2:0,y2:0,z:0.42,width:0.05,seed:0});
+}
+var boltCursor=0,boltsSpawned=0;
+function spawnLightning(x1,y1,x2,y2,colorHex,width,dur,z){
+  var b=boltPool[boltCursor];boltCursor=(boltCursor+1)%boltPool.length;
+  b.t=0;b.dur=dur||0.16;b.x1=x1;b.y1=y1;b.x2=x2;b.y2=y2;
+  b.z=(z==null?0.42:z);b.width=width||0.05;b.seed=Math.random()*100;
+  b.outer.material.color.setHex(colorHex||0xa78bfa);
+  b.outer.visible=b.core.visible=true;boltsSpawned++;
+  /* 分支電弧：主幹中段岔出一條短弧（機率性，避免每條都分支變糊） */
+  if(Math.random()<0.55){
+    var mx=(x1+x2)/2+rand(-0.15,0.15),my=(y1+y2)/2+rand(-0.15,0.15);
+    var ang=Math.atan2(y2-y1,x2-x1)+rand(-1.5,1.5),bl=rand(0.25,0.6);
+    var bb=boltPool[boltCursor];boltCursor=(boltCursor+1)%boltPool.length;
+    bb.t=0;bb.dur=b.dur*0.85;bb.x1=mx;bb.y1=my;
+    bb.x2=mx+Math.cos(ang)*bl;bb.y2=my+Math.sin(ang)*bl;
+    bb.z=b.z;bb.width=b.width*0.55;bb.seed=Math.random()*100;
+    bb.outer.material.color.setHex(colorHex||0xa78bfa);
+    bb.outer.visible=bb.core.visible=true;boltsSpawned++;
+  }
+}
+function spawnLightningBurst(x,y,colorHex,n,spread){
+  n=n||5;spread=spread||0.85;
+  for(var i=0;i<n;i++){
+    var ang=Math.random()*Math.PI*2,len=rand(0.4,1)*spread;
+    spawnLightning(x,y,x+Math.cos(ang)*len,y+Math.sin(ang)*len*0.8,
+      colorHex,rand(0.03,0.055),rand(0.13,0.22));
+  }
+  spawnHitFlash(x,y,colorHex||0xa78bfa,1.5);
+}
+/* 地面雷圈：沿圓周的鋸齒電弧段（落雷槍/大招收尾） */
+function spawnGroundLightning(x,colorHex,radius){
+  radius=radius||1.15;
+  var segs=9;
+  for(var i=0;i<segs;i++){
+    var a1=i/segs*Math.PI*2,a2=(i+1)/segs*Math.PI*2;
+    spawnLightning(x+Math.cos(a1)*radius,PLATFORM_Y+0.06+Math.abs(Math.sin(a1))*0.05,
+      x+Math.cos(a2)*radius,PLATFORM_Y+0.06+Math.abs(Math.sin(a2))*0.05,
+      colorHex,0.04,rand(0.2,0.32),Math.sin(a1)*0.55);
+  }
+  spawnGroundRing(x,colorHex||0xa78bfa,true);
+}
+function boltRibbon(geo,b,widthScale,jitter){
+  var pos=geo.attributes.position.array;
+  var dx=b.x2-b.x1,dy=b.y2-b.y1,len=Math.sqrt(dx*dx+dy*dy)||0.001;
+  var px=-dy/len,py=dx/len;
+  for(var i=0;i<BOLT_PTS;i++){
+    var u=i/(BOLT_PTS-1);
+    var amp=jitter*Math.sin(u*Math.PI); /* 兩端收束、中段抖動最大 */
+    var off=(Math.random()*2-1)*amp;
+    var cx=b.x1+dx*u+px*off,cy=b.y1+dy*u+py*off;
+    var w=b.width*widthScale*(1-u*0.55)*(0.7+Math.random()*0.6);
+    pos[i*6]=cx+px*w;pos[i*6+1]=cy+py*w;pos[i*6+2]=b.z;
+    pos[i*6+3]=cx-px*w;pos[i*6+4]=cy-py*w;pos[i*6+5]=b.z;
+  }
+  geo.attributes.position.needsUpdate=true;
+}
+function updateLightning(dt){
+  for(var i=0;i<boltPool.length;i++){
+    var b=boltPool[i];if(!b.outer.visible)continue;
+    b.t+=dt;
+    if(b.t>=b.dur){b.outer.visible=b.core.visible=false;
+      b.outer.material.opacity=b.core.material.opacity=0;continue;}
+    var u=b.t/b.dur,fade=(1-u)*(0.65+Math.random()*0.35); /* flicker */
+    var len=Math.hypot(b.x2-b.x1,b.y2-b.y1);
+    boltRibbon(b.outer.geometry,b,1,Math.min(0.22,len*0.16));
+    boltRibbon(b.core.geometry,b,0.38,Math.min(0.22,len*0.16));
+    b.outer.material.opacity=0.5*fade;
+    b.core.material.opacity=0.85*fade;
+  }
+}
+/* 雙手持槍姿勢：右手後手握柄發力（槍掛右手）、左手前手握槍身導向。
+   左臂以 CCD IK 追槍身前握點（人體工學：前手在槍身前方約 45cm、
+   手腕順槍身不反折、手指包覆握柄），出招時槍身沿軸線前送（突刺感）
+   與招式 tick 同步；倒地/翻滾/受擊時 IK 權重降低不扭曲身體。 */
+function thrustPulse(t,at){
+  var d=Math.abs(t-at-0.02)/0.085;
+  return d>=1?0:(1-d)*(1-d)*(3-2*(1-d));
+}
+var _sv1=null,_sv2=null,_sv3=null,_sq1=null,_sq2=null;
+function applySpearPose(f,dt,time){
+  if(!f.sword||!f.sword.isSpear||!f.bones)return;
+  if(!_sv1){_sv1=new THREE.Vector3();_sv2=new THREE.Vector3();_sv3=new THREE.Vector3();
+    _sq1=new THREE.Quaternion();_sq2=new THREE.Quaternion();}
+  var ext=0,a=f.action;
+  if((f.state==="attack"||f.state==="ult")&&a){
+    if(a.ticks&&a.ticks.length&&typeof a.ticks[0]==="object"){
+      for(var ti=0;ti<a.ticks.length;ti++)
+        ext=Math.max(ext,thrustPulse(f.t,a.ticks[ti].at)*0.34);
+    }else if(f.state==="ult"&&a.ticks){
+      for(var ui=0;ui<a.ticks.length;ui++)
+        ext=Math.max(ext,thrustPulse(f.t,a.ticks[ui])*0.36);
+    }else if(a.dash){
+      ext=thrustPulse(f.t,(a.hitAt[0]+a.hitAt[1])/2)*0.42;
+    }else{
+      ext=thrustPulse(f.t,a.hitAt[0]+0.04)*0.30;
+    }
+  }else if(f.state==="idle"||f.state==="walk"||f.state==="block"){
+    ext=Math.sin(time*1.7+f.x*2)*0.015; /* 持槍呼吸微動 */
+  }
+  if(f.sword.basePos&&f.sword.axisLocal){
+    f.sword.group.position.copy(f.sword.basePos)
+      .addScaledVector(f.sword.axisLocal,ext);
+  }
+  f.spearExt=ext;
+  var wantW=(f.state==="down"||f.state==="ko"||f.state==="dodge"||
+    f.state==="hitstun"||f.state==="stagger"||f.state==="getup"||
+    f.state==="win")?0.2:1;
+  f.spearIkW=lerp(f.spearIkW==null?1:f.spearIkW,wantW,1-Math.exp(-10*dt));
+  var w=f.spearIkW;
+  f.modelRoot.updateMatrixWorld(true);
+  /* 手指包覆握柄：兩手手指骨沿局部 X 軸捲曲（rest 姿勢快取） */
+  var curlNames=["Index1","Index2","Index3","Middle1","Middle2","Middle3","Thumb1","Thumb2"];
+  ["mixamorigLeftHand","mixamorigRightHand"].forEach(function(handName){
+    curlNames.forEach(function(suffix,ci){
+      var bone=f.bones[handName+suffix];if(!bone)return;
+      if(!bone.userData.restQ)bone.userData.restQ=bone.quaternion.clone();
+      var seg=ci%3,curl=(suffix.indexOf("Thumb")===0?0.55:[1.05,1.15,0.8][seg])*w;
+      _sq1.setFromAxisAngle(_sv1.set(1,0,0),curl);
+      bone.quaternion.copy(bone.userData.restQ).multiply(_sq1);
+    });
+  });
+  if(w<0.03)return;
+  var leftHand=f.bones.mixamorigLeftHand;
+  var armBones=[f.bones.mixamorigLeftForeArm,f.bones.mixamorigLeftArm];
+  if(!leftHand||!armBones[0]||!armBones[1]||!f.sword.frontGrip)return;
+  var target=f.sword.frontGrip.getWorldPosition(new THREE.Vector3());
+  for(var iter=0;iter<3;iter++){
+    for(var bi=0;bi<2;bi++){
+      var bone=armBones[bi];
+      var bonePos=bone.getWorldPosition(_sv1);
+      var handPos=leftHand.getWorldPosition(_sv2);
+      var cur=_sv3.copy(handPos).sub(bonePos);
+      var want=target.clone().sub(bonePos);
+      if(cur.lengthSq()<1e-6||want.lengthSq()<1e-6)continue;
+      _sq1.setFromUnitVectors(cur.normalize(),want.normalize());
+      _sq2.identity().slerp(_sq1,w*0.9);
+      var worldQ=bone.getWorldQuaternion(new THREE.Quaternion());
+      var parentQ=bone.parent.getWorldQuaternion(new THREE.Quaternion());
+      bone.quaternion.copy(parentQ.invert().multiply(_sq2).multiply(worldQ));
+      bone.updateMatrixWorld(true);
+    }
+  }
+  /* 前手手腕順槍身：手指方向（手骨局部 +Y）對齊槍身軸線，不反折 */
+  var tipPos=f.sword.tip.getWorldPosition(new THREE.Vector3());
+  var basePos=f.sword.bladeBase.getWorldPosition(new THREE.Vector3());
+  var shaftDir=tipPos.sub(basePos).normalize();
+  var handQ=leftHand.getWorldQuaternion(new THREE.Quaternion());
+  var fingerDir=new THREE.Vector3(0,1,0).applyQuaternion(handQ);
+  _sq1.setFromUnitVectors(fingerDir,shaftDir);
+  _sq2.identity().slerp(_sq1,w*0.75);
+  var parentQ2=leftHand.parent.getWorldQuaternion(new THREE.Quaternion());
+  leftHand.quaternion.copy(parentQ2.invert().multiply(_sq2).multiply(handQ));
+  leftHand.updateMatrixWorld(true);
+  /* 槍尖電弧 crackle：突刺時密集、待機偶爾一閃（克制不搶戲） */
+  f.crackleT=(f.crackleT||0)-dt;
+  var crackleRate=ext>0.16?0.045:((f.state==="idle"||f.state==="block")?0.9:0.25);
+  if(f.crackleT<=0&&game.phase!=="menu"){
+    f.crackleT=crackleRate*rand(0.6,1.5);
+    var tp=f.sword.tip.getWorldPosition(new THREE.Vector3());
+    var bp=f.sword.bladeBase.getWorldPosition(new THREE.Vector3());
+    var mid=tp.clone().lerp(bp,rand(0.15,0.5));
+    spawnLightning(mid.x,mid.y,tp.x+rand(-0.12,0.12),tp.y+rand(-0.12,0.12),
+      f.cfg.trail,ext>0.16?0.045:0.028,0.13,tp.z);
   }
 }
 /* afterimage streaks for dash / ult */
@@ -1981,6 +2276,12 @@ var SFX={
     noiseBurst(0.5,300,0.30,"lowpass",70);
     noiseBurst(0.28,5200,0.16,"highpass",1600);
     tone(2093,0.5,"sine",0.08,1568);tone(3136,0.36,"sine",0.05,2349);
+  },
+  lightning:function(big){ /* 電弧 crackle：高頻噪聲爆＋鋸齒 zap 下掃 */
+    noiseBurst(big?0.34:0.16,6800,big?0.22:0.11,"highpass",2400);
+    noiseBurst(big?0.22:0.1,3400,big?0.16:0.08,"bandpass",900);
+    tone(big?1568:2093,big?0.3:0.16,"sawtooth",big?0.07:0.04,big?220:392);
+    if(big)tone(72,0.5,"sine",0.32,34);
   },
   ko:function(){tone(90,0.85,"sine",0.34,36);noiseBurst(0.55,320,0.25,"lowpass",80);},
   round:function(){tone(392,0.35,"triangle",0.14);setTimeout(function(){tone(587,0.45,"triangle",0.14);},160);}
@@ -2366,6 +2667,28 @@ var MOVES={
     ult:{dur:2.05,hitAt:[0.48,1.6],dmg:3,range:2.1,stun:0.30,push:1.0,qi:0,clip:"ult",name:"緋月連斬",
       chargeAt:0.40,sheatheAt:1.64,tickDmg:3,finalDmg:8,
       ticks:[0.50,0.66,0.82,0.98,1.14,1.30,1.48],angles:[-0.9,2.5,-1.4,1.9,-0.5,2.8,-0.2]}
+  },
+  /* 破雲槍客 = 中距離突進+雷電爆發：槍長及遠（range 1.9-2.6）、
+     普攻三連刺、重擊瞬步貫穿附麻痺、彈反自動回馬槍、大招九段雷槍影。
+     數值平衡：總傷介於青衫（重單發）與緋衣（快連段）之間，出招收勢較慢。 */
+  poyun:{
+    light1:{dur:0.58,hitAt:[0.12,0.44],dmg:3,range:1.95,stun:0.28,push:1.8,qi:7,clip:"light2",angle:0,
+      thrust:true,lightning:true,stepIn:0.18,lunge:1.5,
+      ticks:[{at:0.13,dmg:3},{at:0.27,dmg:3},{at:0.41,dmg:4}],name:"雲槍連刺"},
+    light2:{dur:0.48,hitAt:[0.16,0.30],dmg:6,range:1.9,stun:0.32,push:2.6,qi:7,clip:"light1",angle:1.9,
+      thrust:true,lightning:true,stepIn:0.14,lunge:1.5,name:"雲槍挑月"},
+    light3:{dur:0.68,hitAt:[0.30,0.46],dmg:9,range:1.95,stun:0.42,push:4.2,qi:10,knock:true,clip:"light3",angle:-1.2,
+      lightning:true,stepIn:0.12,lunge:1.4,name:"破雲迴槍"},
+    heavy:{dur:0.74,hitAt:[0.20,0.36],dmg:13,range:2.6,stun:0.66,push:3.4,qi:12,clip:"heavy",angle:0,
+      thrust:true,lightning:true,paralyze:true,dash:7.4,stepIn:0,lunge:1.2,name:"驚雷一閃"},
+    jumpAtk:{dur:0.54,hitAt:[0.14,0.38],dmg:10,range:1.85,stun:0.40,push:3.4,qi:9,clip:"jumpAtk",angle:1.5,
+      slam:true,lightning:true,stepIn:0,lunge:0,name:"落雷槍"},
+    counter:{dur:0.52,hitAt:[0.14,0.30],dmg:9,range:2.25,stun:0.45,push:4.6,qi:6,knock:true,clip:"light3",angle:0,
+      thrust:true,lightning:true,dash:5.2,stepIn:0,lunge:1.4,name:"雷紋回馬槍"},
+    ult:{dur:2.3,hitAt:[0.52,1.8],dmg:3,range:2.15,stun:0.30,push:1.1,qi:0,clip:"ult",name:"九霄雷動",
+      chargeAt:0.45,sheatheAt:1.92,tickDmg:3,finalDmg:10,lightning:true,
+      ticks:[0.54,0.68,0.82,0.96,1.10,1.24,1.38,1.52,1.66],
+      angles:[-0.4,0.3,-0.9,0.8,-0.2,1.2,-1.3,0.5,-0.6]}
   }
 };
 var ACTIONS=MOVES.qing; /* legacy alias: 青衫客 set */
@@ -2507,10 +2830,12 @@ function setState(f,state){
 function startAttack(f,actionName){
   var a=actionFor(f,actionName);
   if(!a)return;
-  f.action=a;f.actionName=actionName;f.hitDone=false;f.ultHits=0;f.tickIdx=0;f.slashSpawned=false;
+  f.action=a;f.actionName=actionName;f.hitDone=false;f.ultHits=0;f.tickIdx=0;f.slashSpawned=false;f.fxTickIdx=0;
   setState(f,actionName==="ult"?"ult":"attack");
   f.action=a; /* setState cleared it for non-ult guard above */
   SFX.swing(actionName==="heavy"||actionName==="ult",f.cfg.charId==="fei");
+  if(f.cfg.charId==="poyun"&&(actionName==="heavy"||actionName==="counter"))
+    SFX.lightning(actionName==="heavy");
   if(a.slam)f.vy=Math.min(f.vy,-7.2); /* 緋燕墜: dive straight down */
   if(actionName==="ult"){
     /* 蓄勢: step back, held breath, slow motion, camera pushes in
@@ -2526,7 +2851,7 @@ function startAttack(f,actionName){
     screenFlash(0.28);fovPunch=Math.max(fovPunch,2.0);bloomPulse=Math.max(bloomPulse,0.3);
     buzz(24);
   }
-  if(actionName==="light3"||actionName==="heavy")showMoveName(a.name);
+  if(actionName==="light3"||actionName==="heavy"||actionName==="counter")showMoveName(a.name);
 }
 function isAirborne(f){return f.y>0.02;}
 function canAct(f){
@@ -2602,6 +2927,8 @@ function applyHit(attacker,defender,a,isUltTick){
     burst(hitX,hitY,0.25,0xffe9b0,72,4.6,3.6);spawnHitFlash(hitX,hitY,0xffe9b0,2.0);buzz(30);
     defender.qi=clamp(defender.qi+14,0,100);
     setState(defender,"parryPose");
+    /* 破雲槍客彈反成功自動接雷紋回馬槍（parryPose 中段觸發，見 updateFighter） */
+    if(defender.cfg.charId==="poyun")defender.counterPending=true;
     if(attacker.state!=="ult")setState(attacker,"stagger");
     attacker.vx=-attacker.facing*2.9;
     game.hitstop=Math.max(game.hitstop,0.18);
@@ -2633,6 +2960,10 @@ function applyHit(attacker,defender,a,isUltTick){
     return "blocked";
   }
   var dmg=a.dmg;
+  if(a.lightning){ /* 雷槍命中：雷爆＋電弧纏身 */
+    spawnLightningBurst(hitX,hitY,attacker.cfg.trail,a.paralyze?8:5,a.paralyze?1.25:0.85);
+    SFX.lightning(!!a.paralyze);
+  }
   defender.hp=clamp(defender.hp-dmg,0,100);
   attacker.qi=clamp(attacker.qi+a.qi,0,100);
   defender.qi=clamp(defender.qi+6,0,100);
@@ -2658,6 +2989,10 @@ function applyHit(attacker,defender,a,isUltTick){
   }else{
     setState(defender,"hitstun");defender.stunDur=a.stun;
     defender.vx=attacker.facing*a.push*1.4;
+    if(a.paralyze){ /* 驚雷一閃麻痺：較長硬直＋電弧纏身提示 */
+      spawnFloatText(defender,"麻痺！","#c4b5fd",40);
+      spawnRing(defender.x,PLATFORM_Y+defender.y+1.15,0.3,attacker.cfg.trail);
+    }
     if(isAirborne(defender))defender.vy=Math.max(defender.vy,1.6);
   }
   return "hit";
@@ -2696,7 +3031,7 @@ function resolveAttackHit(f,foe){
         if(Math.abs(foe.x-f.x)<a.range&&Math.abs(foe.y-f.y)<1.5&&
            foe.state!=="down"&&foe.state!=="ko"){
           var tickAction={dmg:final?(a.finalDmg||9):(a.tickDmg||4),stun:final?0.5:a.stun,
-            push:final?5.4:a.push,qi:0,knock:final,name:a.name};
+            push:final?5.4:a.push,qi:0,knock:final,lightning:!!a.lightning,name:a.name};
           var res=applyHit(f,foe,tickAction,final);
           if(final&&res==="hit"){
             game.hitstop=Math.max(game.hitstop,0.22);
@@ -2723,7 +3058,7 @@ function resolveAttackHit(f,foe){
       if(tdx>-0.3&&tdx<a.range&&Math.abs(foe.y-f.y)<1.35&&
          foe.state!=="down"&&foe.state!=="getup"&&foe.state!=="ko"){
         applyHit(f,foe,{dmg:tk.dmg,stun:a.stun,push:a.push,qi:a.qi,
-          knock:!!tk.knock,name:a.name},false);
+          knock:!!tk.knock,lightning:!!a.lightning,name:a.name},false);
         if(f.state!=="attack")return; /* parried mid-move */
       }else SFX.swing(false,f.cfg.charId==="fei");
     }
@@ -4428,7 +4763,8 @@ function guestPredict(act){
   if(act==="light"||act==="heavy"){
     var name=act==="light"?"light1":"heavy";
     f.action=actionFor(f,name);f.actionName=name;f.state="attack";f.t=0;f.slashSpawned=false;f.tickIdx=0;
-    f.stateSeq++;net.pred={until:now+320};SFX.swing(act==="heavy",true);
+    f.stateSeq++;net.pred={until:now+320};SFX.swing(act==="heavy",f.cfg.charId==="fei");
+    if(act==="heavy"&&f.cfg.charId==="poyun")SFX.lightning(true);
     if(act==="heavy"&&f.action)showMoveName(f.action.name);
   }else if(act==="ult"&&f.qi>=100){
     f.action=actionFor(f,"ult");f.actionName="ult";f.state="ult";f.t=0;f.slashSpawned=false;f.tickIdx=0;
@@ -4873,7 +5209,7 @@ $("btnCopyCode").addEventListener("click",function(){
 $("btnCopyInvite").addEventListener("click",function(){
   var code=net.code;if(!code)return;
   var text="來玩雙劍X戰，連線 PK！房主「"+(net.myNick||charById(net.myChar||selection.myChar).name)+"」房號："+code+"\n"+
-    "玩法：開啟遊戲 → 點「連線對戰」→ 輸入房號 → 點「加入」→ 選你的劍客，連上就自動開戰，先贏兩回合。\n"+
+    "玩法：開啟遊戲 → 點「連線對戰」→ 輸入房號 → 點「加入」→ 選你的俠客，連上就自動開戰，先贏兩回合。\n"+
     "注意：請用 Safari／Chrome 開啟連結，不要用 LINE 內建瀏覽器；連不上時換個網路再按一次加入。\n"+
     "操作：A/D 移動、W 跳躍、S 格擋、F 輕擊連段、G 重擊、H 閃避翻滾（全程無敵、往前翻可穿過對手繞背）、R 氣滿大招；手機用左下搖桿＋右下按鈕。\n"+
     "也可以把 ?room="+code+" 加在遊戲連結後面開啟，會自動帶入房號。";
@@ -5014,6 +5350,15 @@ function updateFighterVisual(f,foe,dt,time){
         spawnSlash(f,f.cfg.trail,isFinal,ua.angles[(stage-1)%ua.angles.length]);
         if(f.cfg.charId==="fei") /* 緋月連斬: crossed second red arc */
           spawnSlash(f,0xff8fa3,false,ua.angles[(stage-1)%ua.angles.length]+2.4);
+        if(f.cfg.charId==="poyun"){ /* 九霄雷動: 每段天雷劈落＋雷槍影電弧 */
+          spawnLightning(foe.x+rand(-0.5,0.5),PLATFORM_Y+4.8,
+            foe.x,PLATFORM_Y+foe.y+1.1,f.cfg.trail,isFinal?0.09:0.06,0.26);
+          spawnLightning(f.x,PLATFORM_Y+f.y+1.3,foe.x,PLATFORM_Y+foe.y+1.25,
+            f.cfg.trail,0.05,0.18);
+          spawnLightningBurst(foe.x,PLATFORM_Y+foe.y+1.25,f.cfg.trail,isFinal?9:4,isFinal?1.4:0.8);
+          SFX.lightning(isFinal);
+          if(isFinal)spawnGroundLightning(foe.x,f.cfg.trail,1.45);
+        }
         f.dodgeDir=f.facing;
         if(!reducedMotion)spawnSpeedLines(f);
         SFX.ultSlash(stage);
@@ -5076,7 +5421,10 @@ function updateFighterVisual(f,foe,dt,time){
         var ang=Math.random()*Math.PI*2;
         var rr=1.15-f.t*1.1;
         burst(f.x+Math.cos(ang)*rr,PLATFORM_Y+f.y+1.05+Math.sin(ang)*rr*0.62,0.3,
-          f.cfg.trail,4,0.35,0.4);}
+          f.cfg.trail,4,0.35,0.4);
+        if(f.cfg.charId==="poyun"&&Math.random()<0.5) /* 蓄雷: 電弧繞身匯聚槍尖 */
+          spawnLightning(f.x+Math.cos(ang)*rr,PLATFORM_Y+f.y+1.05+Math.sin(ang)*rr*0.62,
+            f.x+f.facing*0.55,PLATFORM_Y+f.y+1.45,f.cfg.trail,0.035,0.14);}
       if(f.t>=0.3&&!f.ultRing2){f.ultRing2=true;
         spawnGroundRing(f.x,0xffe9b0,true);
         spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,0xffe9b0);}
@@ -5089,11 +5437,31 @@ function updateFighterVisual(f,foe,dt,time){
   if(f.state==="attack"&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
     f.slashSpawned=true;
     var ma=f.action;
-    spawnSlash(f,f.cfg.trail,ma.dmg>=10||!!ma.knock,ma.angle==null?-0.5:ma.angle);
+    if(ma.thrust){ /* 槍術突刺不用劍弧：槍尖電弧＋突進殘影線 */
+      spawnMeteor(f.x-f.facing*0.4,PLATFORM_Y+f.y+1.3,
+        f.x+f.facing*(ma.range*0.72),PLATFORM_Y+f.y+1.3,f.cfg.trail,false);
+      spawnLightning(f.x+f.facing*0.5,PLATFORM_Y+f.y+1.32,
+        f.x+f.facing*ma.range*0.8,PLATFORM_Y+f.y+1.28,f.cfg.trail,ma.dash?0.06:0.04,0.16);
+      if(ma.dash)spawnLightningBurst(f.x+f.facing*0.9,PLATFORM_Y+f.y+1.3,f.cfg.trail,5,0.9);
+    }else{
+      spawnSlash(f,f.cfg.trail,ma.dmg>=10||!!ma.knock,ma.angle==null?-0.5:ma.angle);
+    }
     if(ma.double)spawnSlash(f,0xff8fa3,false,ma.angle+2.6);
     if(ma.petals)burstLeaves(foe.x,PLATFORM_Y+0.9,f.facing);
     if(ma.spin){spawnRing(f.x,PLATFORM_Y+f.y+1.1,0.3,f.cfg.trail);
       spawnGroundRing(f.x,f.cfg.trail,false);}
+  }
+  /* 雲槍連刺每刺槍尖紫電弧（與 tick 同步） */
+  if(f.state==="attack"&&f.action&&f.action.ticks&&
+     f.action.ticks.length&&typeof f.action.ticks[0]==="object"){
+    f.fxTickIdx=f.fxTickIdx||0;
+    while(f.fxTickIdx<f.action.ticks.length&&f.t>=f.action.ticks[f.fxTickIdx].at-0.02){
+      f.fxTickIdx++;
+      if(f.action.lightning)
+        spawnLightning(f.x+f.facing*0.6,PLATFORM_Y+f.y+1.3,
+          f.x+f.facing*f.action.range*0.85,PLATFORM_Y+f.y+rand(1.1,1.45),
+          f.cfg.trail,0.04,0.15);
+    }
   }
   /* 緋月旋身 extra tick arcs */
   if(f.state==="attack"&&f.action&&f.action.spin){
@@ -5138,6 +5506,7 @@ function updateFighterVisual(f,foe,dt,time){
     f.modelRoot.rotation.z=-f.facing*Math.min(f.recoil,1.3)*0.24; /* 後仰約 11–18 度 */
     f.recoil*=Math.exp(-5.2*dt);
   }else f.modelRoot.rotation.z=0;
+  applySpearPose(f,dt,time); /* 雙手持槍 IK + 突刺前送 + 槍尖電弧 */
   /* hit flash + invulnerability translucency/rim glow on real materials:
      while rolling (or otherwise invulnerable) the body goes semi-transparent
      with a pulsing trail-coloured emissive so i-frames read at a glance */
@@ -5178,6 +5547,7 @@ function updateFighterVisual(f,foe,dt,time){
     f.lastTip=tipV.clone();
     var wantAlpha=swinging?clamp(0.55+tipSpeed*0.06,0.55,1):0;
     if(f.state==="ult")wantAlpha=f.t<0.45?0.4:(f.t<1.72?1:0.25);
+    if(f.sword.isSpear)wantAlpha*=0.45; /* 長槍 trail 帶面大，降亮度不糊人物 */
     f.trailAlpha=lerp(f.trailAlpha,wantAlpha,1-Math.exp(-(swinging?36:4.2)*dt));
     f.trail.push(tipV,baseV,f.trailAlpha);
     /* tassel inertia (built-in sword's tassel is skinned, nothing to swing) */
@@ -5239,7 +5609,15 @@ function updateFighter(f,foe,dt,time){
       if((f.state!=="attack"&&f.state!=="ult")||!f.action)break;
       if(f.state==="attack"&&!isAirborne(f)){
         var a=f.action;
-        f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*((a.lunge||1.15)*1.55+0.35):lerp(f.vx,0,1-Math.exp(-9*dt)); /* 前衝加速：劍到人到 */
+        if(a.dash){ /* 瞬步突進：命中窗前爆發位移，窗後急停收勢 */
+          f.vx=(f.t>=a.hitAt[0]-0.09&&f.t<=a.hitAt[1])?f.facing*a.dash
+            :lerp(f.vx,0,1-Math.exp(-10*dt));
+          if(f.t>=a.hitAt[0]-0.09&&f.t<=a.hitAt[1]&&Math.random()<0.75)
+            spawnLightning(f.x-f.facing*rand(0.3,1.1),PLATFORM_Y+f.y+rand(0.4,1.6),
+              f.x,PLATFORM_Y+f.y+rand(0.7,1.35),f.cfg.trail,0.04,0.14);
+        }else{
+          f.vx=(f.t>=a.hitAt[0]-0.05&&f.t<=a.hitAt[1])?f.facing*((a.lunge||1.15)*1.55+0.35):lerp(f.vx,0,1-Math.exp(-9*dt)); /* 前衝加速：劍到人到 */
+        }
       }
       if(f.t>=f.action.dur){
         if(f.buffered&&game.phase==="fight"){
@@ -5275,7 +5653,10 @@ function updateFighter(f,foe,dt,time){
     case "stagger": f.vx=lerp(f.vx,0,1-Math.exp(-6*dt));
       if(f.t>=0.85)setState(f,"idle");break;
     case "parryPose": f.vx=lerp(f.vx,0,1-Math.exp(-8*dt));
-      if(f.t>=0.38)setState(f,"idle");break;
+      if(f.counterPending&&f.t>=0.2&&game.phase==="fight"){
+        f.counterPending=false;startAttack(f,"counter"); /* 雷紋回馬槍 */
+      }else if(f.t>=0.38){f.counterPending=false;setState(f,"idle");}
+      break;
     case "down": f.vx=lerp(f.vx,0,1-Math.exp(-5*dt));
       if(f.t>=0.9&&grounded){setState(f,"getup");f.invuln=Math.max(f.invuln,0.65);}break;
     case "getup": f.vx=0;if(f.t>=0.8)setState(f,"idle");break;
@@ -5289,10 +5670,17 @@ function updateFighter(f,foe,dt,time){
       f.y=0;f.vy=0;
       if(f.state==="jump"){setState(f,"idle");f.landT=0.32;f.landSeq++;}
       else if(f.state==="attack"&&f.actionName==="jumpAtk"){
-        if(f.action&&f.action.slam){ /* 緋燕墜 landing shockwave */
+        if(f.action&&f.action.slam){ /* 緋燕墜/落雷槍 landing shockwave */
           spawnGroundRing(f.x,f.cfg.trail,true);
           spawnRing(f.x,PLATFORM_Y+0.35,0.3,f.cfg.trail);
           burst(f.x,PLATFORM_Y+0.3,0.3,f.cfg.trail,34,3.6,2.4);
+          if(f.cfg.charId==="poyun"){ /* 落雷槍：天雷劈槍＋地面雷圈 */
+            spawnLightning(f.x+rand(-0.3,0.3),PLATFORM_Y+4.6,f.x,PLATFORM_Y+0.4,
+              f.cfg.trail,0.075,0.3);
+            spawnGroundLightning(f.x,f.cfg.trail,1.3);
+            spawnLightningBurst(f.x,PLATFORM_Y+0.5,f.cfg.trail,6,1.1);
+            SFX.lightning(true);
+          }
           if(!reducedMotion){game.shake=Math.max(game.shake,0.34);camKick.vy-=0.7;}
           screenFlash(0.3);buzz(20);
         }
@@ -5524,6 +5912,7 @@ function frame(){
     updateRings(fxDt);
     updateDust(fxDt);
     updateSlashes(fxDt);
+    updateLightning(fxDt);
     updateStreaks(fxDt);
     updateMeteors(fxDt);
     document.body.classList.toggle("cine",
@@ -5625,6 +6014,7 @@ window.__fight={fighters:fighters,game:game,startMatch:startMatch,tryAction:tryA
   MOVES:MOVES,actionFor:actionFor,loadBoard:loadBoard,renderBoard:renderBoard,
   recordMatchResult:recordMatchResult,toggleBoard:toggleBoard,
   CHARACTERS:CHARACTERS,STAGES:STAGES,selection:selection,
+  spawnLightning:spawnLightning,boltsSpawned:function(){return boltsSpawned;},
   applyCharacters:applyCharacters,applyStage:applyStage,
   openCharSelect:openCharSelect,closeCharSelect:closeCharSelect,
   separateFighters:separateFighters,BGM:BGM,updateBGM:updateBGM,
