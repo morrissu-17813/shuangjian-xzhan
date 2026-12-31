@@ -5437,9 +5437,7 @@ function updateFighterVisual(f,foe,dt,time){
   if(f.state==="attack"&&f.action&&!f.slashSpawned&&f.t>=f.action.hitAt[0]-0.02){
     f.slashSpawned=true;
     var ma=f.action;
-    if(ma.thrust){ /* 槍術突刺不用劍弧：槍尖電弧＋突進殘影線 */
-      spawnMeteor(f.x-f.facing*0.4,PLATFORM_Y+f.y+1.3,
-        f.x+f.facing*(ma.range*0.72),PLATFORM_Y+f.y+1.3,f.cfg.trail,false);
+    if(ma.thrust){ /* 槍術突刺不用劍弧/殘影帶：只留槍尖電弧，不糊人物 */
       spawnLightning(f.x+f.facing*0.5,PLATFORM_Y+f.y+1.32,
         f.x+f.facing*ma.range*0.8,PLATFORM_Y+f.y+1.28,f.cfg.trail,ma.dash?0.06:0.04,0.16);
       if(ma.dash)spawnLightningBurst(f.x+f.facing*0.9,PLATFORM_Y+f.y+1.3,f.cfg.trail,5,0.9);
