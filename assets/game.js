@@ -111,7 +111,7 @@ var CHARACTERS=[
    portrait:"assets/portrait_fei.webp",moves:"fei",
    stats:{speed:5,power:3,move:5,difficulty:4},
    mirrorTrail:0xb78cff,mirrorTassel:0x9a6bff,mirrorHitFx:0xd3b3ff,
-   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:0,modelScale:1.08,
+   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:0,modelScale:1.08, /* modelYaw=0 實測正確：左右面向 idle/light1 渲染與青衫客同骨架完全一致（2026-12-31 yaw-compare）；舊版 Math.PI 配新模型會整個人反向 */
      modelY:-0.02,swordDir:[14.1,1.09,19.39],swordPos:[-2.65,0.01,0.92],
      speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
      trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}}
