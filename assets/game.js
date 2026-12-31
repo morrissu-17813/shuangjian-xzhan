@@ -111,7 +111,8 @@ var CHARACTERS=[
    portrait:"assets/portrait_fei.webp",moves:"fei",
    stats:{speed:5,power:3,move:5,difficulty:4},
    mirrorTrail:0xb78cff,mirrorTassel:0x9a6bff,mirrorHitFx:0xd3b3ff,
-   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:Math.PI,modelScale:1.02,
+   cfg:{name:"緋衣客",charId:"fei",model:"assets/fighter_fei.glb",modelYaw:0,modelScale:1.08,
+     modelY:-0.02,swordDir:[12.8,0.8,20.3],swordPos:[8.1,1.7,8.3],
      speed:3.95,dodgeVx:6.9,jumpVy:6.9,hitFx:0xff8fa3,
      trimCss:"#ffd9de",tassel:0xff2e4d,trail:0xff3b57,swordRot:[0,0,0]}}
 ];
@@ -1090,8 +1091,8 @@ applyStage(STAGES[0].id);
    programmatically rigged onto a
    Mixamo-compatible skeleton (mixamorig:*, Character armature 0.01 scale,
    same as Michelle) so the existing clips drive it directly.
-   緋衣客 = Soldier/Vanguard (Mixamo character distributed with the
-   three.js examples), clothing recolored crimson; AI model pending.
+   緋衣客 = AI-generated model (Hunyuan3D-2.1, 2026-12-31) in crimson
+   robe with long ponytail, rigged the same programmatic way.
    Animations: Quaternius Universal Animation Library 1+2 (CC0 1.0)
    sword/idle/walk/hit/roll/death clips, retargeted offline onto the
    Mixamo rig and baked into the GLB files.
